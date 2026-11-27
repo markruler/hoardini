@@ -12,7 +12,7 @@ try {
     & npm test
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 
-    foreach ($script in @('background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'media-utils.js', 'popup.js', 'stream-parser.js', 'converter.src.js', 'ffmpeg-client.js', 'ffmpeg-worker.src.js')) {
+    foreach ($script in @('background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'gallery.src.js', 'media-utils.js', 'popup.js', 'stream-parser.js', 'converter.src.js', 'ffmpeg-client.js', 'ffmpeg-worker.src.js')) {
         & node --check $script
         if ($LASTEXITCODE -ne 0) { throw "Syntax check failed: $script" }
     }
@@ -30,7 +30,7 @@ try {
     $iconPath = Join-Path $unpackedPath 'icons'
     New-Item -ItemType Directory -Path $iconPath -Force | Out-Null
 
-    foreach ($file in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'media-utils.js', 'popup.html', 'popup.css', 'popup.js', 'stream-parser.js', 'converter.html', 'converter.css')) {
+    foreach ($file in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'media-utils.js', 'popup.html', 'popup.css', 'popup.js', 'stream-parser.js', 'converter.html', 'converter.css')) {
         Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $unpackedPath
     }
     Copy-Item -Path (Join-Path $projectRoot 'icons\*.png') -Destination $iconPath
@@ -67,7 +67,7 @@ try {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $entries = @($archive.Entries | ForEach-Object FullName)
-        foreach ($required in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/GPL-2.0.txt', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'popup.html', 'popup.css', 'popup.js', 'media-utils.js', 'converter.html', 'converter.css', 'converter.js', 'stream-parser.js', 'ffmpeg-worker.js', 'ffmpeg-core.js', 'ffmpeg-core.wasm')) {
+        foreach ($required in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/GPL-2.0.txt', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'popup.html', 'popup.css', 'popup.js', 'media-utils.js', 'converter.html', 'converter.css', 'converter.js', 'stream-parser.js', 'ffmpeg-worker.js', 'ffmpeg-core.js', 'ffmpeg-core.wasm')) {
             if ($entries -notcontains $required) { throw "Missing ZIP entry: $required" }
         }
     }

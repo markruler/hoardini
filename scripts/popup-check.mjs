@@ -30,6 +30,7 @@ try {
       { id: 'group-b', url: 'https://manifest.example/id/shared-video/itag/270/index.m3u8', kind: 'stream', format: 'HLS', downloadable: false, title, thumbnail },
       { id: 'chzzk-main', url: 'https://b02-kr-smp-vod.pstatic.net/glive-clip/c/read/v2/VOD_ALPHA/main-clip/hls/main.m3u8', kind: 'stream', format: 'HLS', downloadable: false, title, thumbnail, playbackActive: true, primaryMedia: true },
       { id: 'capture-main', url: 'https://chzzk.naver.com/clips/main', kind: 'capture', format: 'MSE', downloadable: false, title, thumbnail, duration: 1123, height: 1440, frameId: 0, captureId: '2' },
+      { id: 'capture-audio', url: 'https://chzzk.naver.com/clips/main#audio', kind: 'capture', format: 'MSE', downloadable: false, title, duration: 200, frameId: 1, captureId: '3', audioOnly: true },
       { id: 'chzzk-recommended', url: 'https://b02-kr-smp-vod.pstatic.net/glive-clip/c/read/v2/VOD_ALPHA/recommended-clip/hls/recommended.m3u8', kind: 'stream', format: 'HLS', downloadable: false, title, thumbnail, playbackActive: false }
     );
     let rescanAttempts = 0;
@@ -60,6 +61,7 @@ try {
       sidePanel: { open: options => { window.__sidePanelTarget = options; return new Promise(() => {}); } },
       runtime: {
         sendMessage: async message => {
+          if (message.type === 'OPEN_IMAGE_GALLERY') { window.__galleryRequest = message; return { ok: true }; }
           if (message.type === 'ENQUEUE_DOWNLOAD') { window.__queuedJobs++; window.__lastJob = message.job; window.__lastWindowId = message.windowId; return { ok: true, queued: 1 }; }
         },
         onMessage: { addListener: () => {} }
@@ -130,11 +132,15 @@ try {
     messageWindowId: window.__lastWindowId
   }));
   if (completedPanel.candidateCount !== 2 || completedPanel.sidePanelWindowId !== 7 || completedPanel.messageWindowId !== 7) throw new Error(JSON.stringify(completedPanel));
-  const lastCard = page.locator('.media-card').last();
-  const captureMeta = await lastCard.locator('.media-meta').textContent();
-  if (!await lastCard.evaluate(card => card.classList.contains('capture')) || !captureMeta.includes('재생 녹화') ||
-      !captureMeta.includes('실시간') || !captureMeta.includes('1440p')) {
-    throw new Error(`The playback-capture card was not rendered last with its label: ${captureMeta}`);
+  const tailKinds = await page.$$eval('.media-card', cards => cards.slice(-2).map(card => card.classList.contains('capture')));
+  const captureMeta = await page.locator('.media-card.capture').first().locator('.media-meta').textContent();
+  if (!tailKinds.every(Boolean) || !captureMeta.includes('재생 녹화') || !captureMeta.includes('실시간') || !captureMeta.includes('1440p')) {
+    throw new Error(`Playback-capture cards were not rendered last with their labels: ${captureMeta}`);
+  }
+  await page.locator('.filter[data-filter="audio"]').click();
+  const audioCapture = page.locator('.media-card.capture');
+  if (await audioCapture.count() !== 1 || !(await audioCapture.locator('.media-meta').textContent()).includes('오디오 녹화')) {
+    throw new Error('The audio filter did not show exactly the audio-only capture card.');
   }
   await page.locator('.filter[data-filter="video"]').click();
   if (await page.locator('.media-card.capture').count() !== 1) throw new Error('The video filter hid the playback-capture card.');
@@ -142,6 +148,18 @@ try {
   await page.waitForFunction(() => window.__queuedJobs === 2);
   const captureJob = await page.evaluate(() => window.__lastJob);
   if (captureJob.kind !== 'capture' || captureJob.expectedDuration !== 1123 || captureJob.captureId !== '2') throw new Error(JSON.stringify(captureJob));
+  if (await page.locator('#reelToggle').isVisible()) throw new Error('The short-form controller toggle appeared on an unsupported site.');
+  await page.click('#imagesButton');
+  await page.waitForFunction(() => window.__galleryRequest);
+  const galleryRequest = await page.evaluate(() => ({ ...window.__galleryRequest, panelWindow: window.__sidePanelTarget?.windowId, status: document.getElementById('status').textContent }));
+  if (galleryRequest.tabId !== 1 || galleryRequest.windowId !== 7 || galleryRequest.panelWindow !== 7 || !galleryRequest.pageUrl.startsWith('https://')) {
+    throw new Error(`Image gallery request was wrong: ${JSON.stringify(galleryRequest)}`);
+  }
+  const toolbar = await page.evaluate(() => {
+    const row = document.querySelector('.heading-actions');
+    return { right: row.getBoundingClientRect().right, viewport: innerWidth, height: row.getBoundingClientRect().height };
+  });
+  if (toolbar.right > toolbar.viewport || toolbar.height > 40) throw new Error(`Popup toolbar overflows with the image button: ${JSON.stringify(toolbar)}`);
   console.log('Long-title popup layout fits:', bounds);
   console.log('Diagnostic expands only on request:', expandedDiagnostic);
   console.log('Missing content script recovered:', recovery);

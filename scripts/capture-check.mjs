@@ -13,6 +13,7 @@ const profile = mkdtempSync(join(tmpdir(), 'media-catcher-capture-profile-'));
 const downloads = mkdtempSync(join(tmpdir(), 'media-catcher-capture-downloads-'));
 const mp4Mode = process.argv.includes('--mp4');
 const fastMode = process.argv.includes('--fast');
+const audioOnlyMode = process.argv.includes('--audio-only');
 const DURATION = fastMode ? 30 : 6;
 const LOOKAHEAD_SECONDS = 3;
 
@@ -50,13 +51,16 @@ if (mp4Mode) {
   encode(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', String(DURATION), '-c:a', 'libopus', '-vn',
     '-cluster_time_limit', '1000', '-f', 'webm'], 'audio.media');
 }
-const tracks = mp4Mode
+const allTracks = mp4Mode
   ? [{ url: '/video.media', mime: 'video/mp4; codecs="vp09.00.10.08"' }, { url: '/audio.media', mime: 'audio/mp4; codecs="opus"' }]
   : [{ url: '/video.media', mime: 'video/webm; codecs="vp9"' }, { url: '/audio.media', mime: 'audio/webm; codecs="opus"' }];
+// --audio-only plays only the audio track through an <audio> element, like a music player.
+const tracks = audioOnlyMode ? allTracks.filter(track => track.mime.startsWith('audio/')) : allTracks;
+const mediaTag = audioOnlyMode ? 'audio' : 'video';
 
 // The default player appends small partial chunks and then re-appends the whole stream to exercise de-duplication.
 // The --fast player buffers only a few seconds ahead of the playhead, like YouTube, so only seeking can finish early.
-const playerHtml = `<!doctype html><title>Capture fixture</title><video id="v" muted playsinline width="320" height="180"></video>
+const playerHtml = `<!doctype html><title>Capture fixture</title><${mediaTag} id="v" muted playsinline width="320" height="180"></${mediaTag}>
 <script>
 const tracks = ${JSON.stringify(tracks)};
 const fastMode = ${fastMode};
@@ -148,7 +152,7 @@ try {
   const player = await context.newPage();
   player.on('pageerror', error => console.error('player:', error.message));
   await player.goto(`${origin}/player`);
-  await player.waitForFunction(() => document.title === 'unsupported' || document.querySelector('video').readyState > 0);
+  await player.waitForFunction(() => document.title === 'unsupported' || document.getElementById('v').readyState > 0);
   if (await player.title() === 'unsupported') throw Object.assign(new Error('unsupported codecs'), { skipped: true });
 
   const card = await worker.evaluate(async () => {
@@ -164,6 +168,7 @@ try {
   });
   if (!card) throw new Error('The popup capture card was not stored for the MSE player.');
   if (Math.abs(card.item.duration - DURATION) > 0.5) throw new Error(`Unexpected capture duration: ${card.item.duration}`);
+  if (Boolean(card.item.audioOnly) !== audioOnlyMode) throw new Error(`Capture card audioOnly flag is wrong: ${JSON.stringify(card.item)}`);
 
   const panel = await context.newPage();
   panel.on('pageerror', error => console.error('panel:', error.message));
@@ -201,17 +206,18 @@ try {
     '-of', 'json', outputPath], { encoding: 'utf8' }));
   const kinds = probe.streams.map(stream => `${stream.codec_type}/${stream.codec_name}`);
   const duration = Number(probe.format.duration);
-  if (!probe.streams.some(stream => stream.codec_type === 'video') || !probe.streams.some(stream => stream.codec_type === 'audio')) {
-    throw new Error(`Recorded output is missing a track: ${kinds.join(', ')}`);
+  const hasVideo = probe.streams.some(stream => stream.codec_type === 'video');
+  if (hasVideo === audioOnlyMode || !probe.streams.some(stream => stream.codec_type === 'audio')) {
+    throw new Error(`Recorded output has the wrong tracks: ${kinds.join(', ')}`);
   }
   if (Math.abs(duration - DURATION) > 0.5) throw new Error(`Recorded duration ${duration}s differs from ${DURATION}s; duplicates or gaps leaked.`);
   // Video is stream-copied, so every decoded frame must match the source exactly: same count, same order, same pixels.
-  const sourceVideo = decodedFrameHashes(join(fixture, 'video.media'), 'v');
-  const outputVideo = decodedFrameHashes(outputPath, 'v');
+  const sourceVideo = audioOnlyMode ? [] : decodedFrameHashes(join(fixture, 'video.media'), 'v');
+  const outputVideo = audioOnlyMode ? [] : decodedFrameHashes(outputPath, 'v');
   assertSameFrames('video', sourceVideo, outputVideo);
   const sourceAudio = decodedFrameHashes(join(fixture, 'audio.media'), 'a');
   const outputAudio = decodedFrameHashes(outputPath, 'a');
-  if (mp4Mode) {
+  if (mp4Mode && !audioOnlyMode) {
     // MP4 output re-encodes audio to AAC, so only the decoded sample total can be compared.
     const samples = frames => frames.reduce((sum, frame) => sum + frame.duration, 0);
     const difference = Math.abs(samples(outputAudio) / 48000 - samples(sourceAudio) / 48000);
@@ -226,8 +232,8 @@ try {
     return names;
   });
   if (leftovers.length) throw new Error(`Temporary OPFS directories remain: ${leftovers.join(', ')}`);
-  console.log(`MSE ${fastMode ? 'fast ' : ''}playback capture saved ${kinds.join(', ')} (${duration.toFixed(2)}s media in ${elapsedSeconds.toFixed(1)}s); ` +
-    `${outputVideo.length}/${sourceVideo.length} video frames identical, audio ${mp4Mode ? 'length matched after AAC' : `${outputAudio.length}/${sourceAudio.length} frames identical`}.`);
+  console.log(`MSE ${fastMode ? 'fast ' : ''}${audioOnlyMode ? 'audio-only ' : ''}playback capture saved ${kinds.join(', ')} (${duration.toFixed(2)}s media in ${elapsedSeconds.toFixed(1)}s); ` +
+    `${outputVideo.length}/${sourceVideo.length} video frames identical, audio ${mp4Mode && !audioOnlyMode ? 'length matched after AAC' : `${outputAudio.length}/${sourceAudio.length} frames identical`}.`);
 } catch (error) {
   if (!error.skipped) throw error;
   console.log('Skipped: this Chromium build cannot play the requested MSE codecs.');

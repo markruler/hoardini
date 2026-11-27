@@ -10,6 +10,11 @@
   <main class="panel">
     <div class="panel-context">Chrome 사이드 패널 (Side Panel)</div>
     <div class="brand"><span class="brand-mark">▶</span><span>Hoardini</span></div>
+    <nav class="panel-tabs" role="tablist" aria-label="사이드 패널 보기">
+      <button id="tabJobs" class="panel-tab active" type="button" role="tab" aria-selected="true" data-view="jobs">작업<span id="jobsBadge" class="tab-badge"></span></button>
+      <button id="tabGallery" class="panel-tab" type="button" role="tab" aria-selected="false" data-view="gallery">이미지<span id="galleryBadge" class="tab-badge"></span></button>
+    </nav>
+    <div id="jobsView" class="panel-view active" role="tabpanel">
     <div class="eyebrow">미디어 다운로드</div>
     <h1>미디어 파일을 준비하는 중</h1>
     <p class="intro">원본 페이지의 요청 정보로 파일을 받거나 스트림 세그먼트를 합칩니다. 완료될 때까지 사이드 패널을 열어 두세요.</p>
@@ -46,10 +51,45 @@
       <div id="workLog" class="work-log" role="log" aria-live="polite"></div>
     </section>
     <p class="note">직접 미디어, 일반 HLS·DASH 파일, 재생 녹화(MSE)를 지원합니다. DRM·실시간 스트림은 처리하지 않습니다.</p>
+    </div>
+    <section id="galleryView" class="panel-view gallery" role="tabpanel" aria-label="이미지 갤러리">
+      <div class="gallery-head">
+        <div class="gallery-heading"><strong id="galleryTitle">이미지 갤러리</strong><span id="galleryCount" class="gallery-count"></span></div>
+        <button id="galleryRescan" class="gallery-button" type="button">다시 검색</button>
+      </div>
+      <p id="galleryPage" class="gallery-page">팝업에서 이미지 버튼을 누르면 현재 페이지의 이미지를 모아 보여 줍니다.</p>
+      <div class="gallery-filters">
+        <label>최소 크기
+          <select id="galleryMinSize">
+            <option value="0">전체</option>
+            <option value="100">100px 이상</option>
+            <option value="300">300px 이상</option>
+            <option value="800">800px 이상</option>
+          </select>
+        </label>
+        <label class="gallery-check"><input id="galleryHideSmall" type="checkbox" checked><span>작은 이미지 숨김</span></label>
+        <div id="galleryTypes" class="gallery-types" aria-label="형식 필터"></div>
+      </div>
+      <div class="gallery-actions">
+        <button id="gallerySelectAll" class="gallery-button" type="button">전체 선택</button>
+        <button id="galleryClearSelection" class="gallery-button" type="button">선택 해제</button>
+        <span id="gallerySelection" class="gallery-selection"></span>
+      </div>
+      <div class="gallery-actions">
+        <button id="gallerySave" class="gallery-button primary" type="button" disabled>선택 항목 저장</button>
+        <button id="galleryZip" class="gallery-button" type="button" disabled>ZIP으로 저장</button>
+        <button id="galleryCancel" class="gallery-button" type="button" disabled>취소</button>
+      </div>
+      <p id="galleryStatus" class="gallery-status" role="status" aria-live="polite"></p>
+      <div id="galleryGrid" class="gallery-grid"></div>
+      <p id="galleryEmpty" class="gallery-empty">표시할 이미지가 없습니다.</p>
+    </section>
   </main>
   <script src="media-utils.js"></script>
   <script src="stream-parser.js"></script>
   <script src="mse-capture.js"></script>
+  <script src="image-scan.js"></script>
+  <script src="zip-writer.js"></script>
   <script type="module" src="converter.js"></script>
 </body>
 </html>

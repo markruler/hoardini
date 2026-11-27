@@ -9,6 +9,7 @@ const BLOB = `blob:${ORIGIN}/main`;
 
 function createVideo({ duration = 100, bufferedEnd = 0 } = {}) {
   const video = {
+    tagName: "VIDEO",
     src: BLOB,
     duration,
     currentTime: 0,
@@ -49,7 +50,7 @@ function loadHook({ arm = null, video = createVideo() } = {}) {
   }
   const context = {
     window: win,
-    document: { querySelectorAll: selector => selector === "video" ? [video] : [], getElementById: () => null },
+    document: { querySelectorAll: selector => selector.split(",").map(part => part.trim()).includes(video.tagName.toLowerCase()) ? [video] : [], getElementById: () => null },
     location: { hostname: "video.example", origin: ORIGIN },
     MediaSource: FakeMediaSource,
     SourceBuffer: FakeSourceBuffer,
@@ -189,4 +190,16 @@ test("unarmed pages do not report resets", () => {
   const { context, posted } = loadHook();
   appendData(context).abort();
   assert.ok(!posted.some(message => message.type === "reset"));
+});
+
+test("fast capture also drives an MSE-backed audio element", () => {
+  const audio = createVideo({ duration: 100 });
+  audio.tagName = "AUDIO";
+  delete audio.videoWidth;
+  delete audio.videoHeight;
+  const { tick } = startFast({ video: audio });
+  audio.bufferedEnd = 25;
+  tick(200);
+  assert.equal(audio.currentTime, 24.5);
+  assert.equal(audio.paused, true);
 });

@@ -1,7 +1,7 @@
 # Third-party notices
 
 Hoardini's own source code is licensed under the MIT License (see `LICENSE`).
-The distributed extension (`dist/unpacked` and the release ZIP) also bundles the
+The distributed extension (`dist/unpacked` and the built ZIP) also bundles the
 third-party components below. Because the bundled FFmpeg core is licensed under
 the GNU General Public License, **the distributed extension as a whole is
 provided under the terms of the GNU GPL version 2 or later**. You may still use

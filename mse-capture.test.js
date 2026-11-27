@@ -173,3 +173,10 @@ test("webm parser rejects a cluster whose declared size swallowed the next eleme
   const filler = new Array(Math.max(0, declared + 8 - corrupted.length)).fill(0xec);
   assert.throws(() => parser.push(Uint8Array.from([...corrupted, ...filler])), /WebM (클러스터|요소 ID)/);
 });
+
+test("coverage keeps the tail strict until the caller allows a larger end tolerance", () => {
+  const units = [{ start: 0, end: 5 }];
+  assert.equal(MseCapture.coverage(units, 5.6, 0.5, 0.1).complete, false, "0.6 s missing at the end mid-stream");
+  assert.equal(MseCapture.coverage(units, 5.6, 0.5, 1).complete, true, "allowed once the stream has ended");
+  assert.equal(MseCapture.coverage([{ start: 0, end: 5.95 }], 6, 0.5, 0.1).complete, true);
+});

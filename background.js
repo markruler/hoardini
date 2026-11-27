@@ -82,6 +82,7 @@ function addCaptureMedia(tabId, frameId, frameUrl, candidate) {
       playbackId: "",
       discoveredAt: existing?.discoveredAt || Date.now(),
       captureId,
+      audioOnly: Boolean(candidate.audioOnly),
       kind: "capture",
       format: "MSE",
       downloadable: false
@@ -217,6 +218,42 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
   });
 }, { urls: ["http://*/*", "https://*/*"] }, ["responseHeaders"]);
 
+/** Appends a job to the window's download queue (max 10) and wakes the side panel; resolves to the queue length. */
+async function enqueueJob(windowId, tabId, job) {
+  const key = `job:window:${windowId}`;
+  return enqueue(key, async () => {
+    const saved = (await chrome.storage.session.get(key))[key];
+    const queue = Array.isArray(saved) ? saved : saved ? [saved] : [];
+    queue.push({ ...job, tabId });
+    const updated = queue.slice(-10);
+    await chrome.storage.session.set({ [key]: updated });
+    chrome.runtime.sendMessage({ type: "START_STREAM", windowId }).catch(() => {});
+    return updated.length;
+  });
+}
+
+/** Builds a direct or playback-capture job for the reel controller's save button. */
+function reelJob(message, sender) {
+  const pageUrl = sender.url || sender.tab?.url || "";
+  const src = String(message.src || "");
+  const title = String(message.title || sender.tab?.title || "media").slice(0, 200);
+  const frameId = sender.frameId ?? 0;
+  if (!/^https?:\/\//i.test(pageUrl)) return { ok: false, error: "이 페이지에서는 저장할 수 없습니다." };
+  if (/^https?:\/\//i.test(src)) {
+    const type = MediaUtils.inspect(src, "");
+    if (type?.kind === "stream") {
+      return { ok: true, job: { kind: "stream", url: src, title, format: type.format, frameId, referrer: pageUrl, candidateManifests: [src], relatedManifests: [] } };
+    }
+    const format = type?.format || "MP4";
+    return { ok: true, job: { kind: "direct", url: src, title, format, filename: MediaUtils.filename({ url: src, title, format }, true), frameId, referrer: pageUrl } };
+  }
+  const capture = message.capture;
+  if (src.startsWith("blob:") && capture?.captureId && Number(capture.duration) > 0) {
+    return { ok: true, job: { kind: "capture", url: pageUrl, title, format: "녹화", frameId, expectedDuration: Number(capture.duration), captureId: String(capture.captureId) } };
+  }
+  return { ok: false, error: "재생 정보를 찾지 못했습니다. 영상이 재생된 뒤 다시 눌러 주세요." };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "ENQUEUE_DOWNLOAD" && Number.isInteger(message.tabId)) {
     let url;
@@ -226,16 +263,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, error: "지원하지 않는 다운로드 작업입니다." });
       return;
     }
-    const key = `job:window:${message.windowId}`;
-    enqueue(key, async () => {
-      const saved = (await chrome.storage.session.get(key))[key];
-      const queue = Array.isArray(saved) ? saved : saved ? [saved] : [];
-      queue.push({ ...message.job, tabId: message.tabId });
-      const updated = queue.slice(-10);
-      await chrome.storage.session.set({ [key]: updated });
-      chrome.runtime.sendMessage({ type: "START_STREAM", windowId: message.windowId }).catch(() => {});
-      sendResponse({ ok: true, queued: updated.length });
-    }).catch(error => sendResponse({ ok: false, error: String(error) }));
+    enqueueJob(message.windowId, message.tabId, message.job)
+      .then(queued => sendResponse({ ok: true, queued }))
+      .catch(error => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+  if (message?.type === "REEL_SAVE") {
+    const tab = sender.tab;
+    if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) {
+      sendResponse({ ok: false, error: "저장할 탭을 찾을 수 없습니다." });
+      return;
+    }
+    // Call open() synchronously while the click's user gesture is still valid; enqueue afterwards.
+    const opened = chrome.sidePanel.open({ windowId: tab.windowId }).then(() => true, () => false);
+    const job = reelJob(message, sender);
+    if (!job.ok) {
+      sendResponse({ ok: false, error: job.error });
+      return;
+    }
+    enqueueJob(tab.windowId, tab.id, job.job)
+      .then(async queued => sendResponse({ ok: true, queued, kind: job.job.kind, panelOpened: await opened }))
+      .catch(error => sendResponse({ ok: false, error: String(error) }));
     return true;
   }
   if (message?.type === "PAGE_MEDIA") {
@@ -253,6 +301,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     sendResponse({ ok: true });
     return;
+  }
+  if (message?.type === "OPEN_IMAGE_GALLERY") {
+    const pageUrl = String(message.pageUrl || "");
+    if (!Number.isInteger(message.tabId) || !Number.isInteger(message.windowId) || !/^https?:\/\//i.test(pageUrl)) {
+      sendResponse({ ok: false, error: "이 페이지에서는 이미지를 찾을 수 없습니다." });
+      return;
+    }
+    const request = { tabId: message.tabId, title: String(message.title || "").slice(0, 200), pageUrl, requestedAt: Date.now() };
+    chrome.storage.session.set({ [`gallery:window:${message.windowId}`]: request })
+      .then(() => sendResponse({ ok: true }))
+      .catch(error => sendResponse({ ok: false, error: String(error) }));
+    return true;
   }
   if (message?.type === "MSE_MEDIA") {
     if (sender.tab?.id !== undefined && message.item) {

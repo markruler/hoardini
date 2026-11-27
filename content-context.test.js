@@ -258,3 +258,28 @@ test('content script forwards fast-capture controls from the side panel to the h
     hook.close();
   }
 });
+
+test("content script reports linked audio and video files", () => {
+  const messages = [];
+  const anchors = [
+    { getAttribute: () => "/music/song.mp3?token=1" },
+    { getAttribute: () => "/docs/readme.html" },
+    { getAttribute: () => "https://cdn.example/clip.webm" }
+  ];
+  const document = {
+    title: "Links page",
+    documentElement: {},
+    querySelectorAll: selector => selector === "a[href]" ? anchors : [],
+    addEventListener: () => {}
+  };
+  class MutationObserver { observe() {} disconnect() {} }
+  runInNewContext(contentScript, {
+    document,
+    location: { href: "https://example.com/page" },
+    chrome: { runtime: { sendMessage: message => { messages.push(message); return Promise.resolve(); }, onConnect: { addListener: () => {} }, onMessage: { addListener: () => {} } } },
+    fetch: () => Promise.reject(new Error("unused")),
+    btoa, MutationObserver, AbortController, URL, URLSearchParams, clearTimeout, setTimeout
+  });
+  const urls = messages.filter(message => message.type === "PAGE_MEDIA").flatMap(message => message.items.map(item => item.url));
+  assert.deepEqual(JSON.parse(JSON.stringify(urls)), ["https://example.com/music/song.mp3?token=1", "https://cdn.example/clip.webm"]);
+});

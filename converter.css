@@ -66,3 +66,38 @@ h1 { font-size: 26px; letter-spacing: -.8px; margin: 9px 0 10px; }
 .work-log-message { min-width: 0; overflow-wrap: anywhere; }
 .work-log-message strong { color: #c2b0e9; font-weight: 700; }
 .note { border-top: 1px solid #37313f; color: #777080; font-size: 11px; line-height: 1.5; margin: 18px 0 0; padding-top: 18px; }
+.panel-tabs { display: flex; gap: 6px; margin: -12px 0 22px; padding: 4px; border: 1px solid #383343; border-radius: 11px; background: #191720; }
+.panel-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 8px; padding: 8px 10px; background: transparent; color: #a99fb8; font-size: 12px; font-weight: 700; cursor: pointer; }
+.panel-tab.active { background: #33294a; color: #f4f1fb; }
+.tab-badge { display: none; min-width: 16px; padding: 1px 5px; border-radius: 999px; background: #7858e0; color: #fff; font-size: 9px; }
+.tab-badge.visible { display: inline-block; }
+.panel-view { display: none; }
+.panel-view.active { display: block; }
+.gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gallery-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.gallery-heading strong { font-size: 16px; }
+.gallery-count, .gallery-selection { color: #a99fb8; font-size: 11px; }
+.gallery-page { margin: 6px 0 14px; color: #948b9f; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid #383343; border-radius: 10px; background: #191720; color: #bbb2c7; font-size: 11px; font-weight: 700; }
+.gallery-filters select { margin-left: 6px; border: 1px solid #4a4158; border-radius: 6px; padding: 3px 6px; background: #24212f; color: #f4f1fb; font-size: 11px; }
+.gallery-check, .gallery-types label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.gallery-filters input { margin: 0; accent-color: #8668e8; }
+.gallery-types { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.gallery-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.gallery-button { border: 1px solid #4f4560; border-radius: 8px; padding: 7px 11px; background: #2a2536; color: #e6defa; font-size: 11px; font-weight: 700; cursor: pointer; }
+.gallery-button.primary { border-color: #7858e0; background: #7858e0; color: #fff; }
+.gallery-button:disabled { opacity: .45; cursor: default; }
+.gallery-status { min-height: 15px; margin: 2px 0 10px; color: #c9bce0; font-size: 11px; line-height: 1.45; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 60vh; overflow-y: auto; padding: 2px; }
+.gallery-item { position: relative; display: grid; grid-template-rows: 96px auto; gap: 4px; padding: 5px; border: 2px solid #383343; border-radius: 10px; background: #24212f; color: #bbb2c7; text-align: left; cursor: pointer; }
+.gallery-item.selected { border-color: #8f72f0; background: #2f2742; }
+.gallery-item.failed { border-color: #b4566b; }
+.gallery-item.hidden { display: none; }
+.gallery-thumb { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: repeating-conic-gradient(#2c2838 0% 25%, #252130 0% 50%) 50% / 14px 14px; color: #7f7690; font-size: 20px; }
+.gallery-thumb img { max-width: 100%; max-height: 96px; object-fit: contain; }
+.gallery-meta { display: flex; justify-content: space-between; gap: 4px; font-size: 9px; }
+.gallery-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-check-mark { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1px solid #ffffff88; background: #0007; color: #fff; font-size: 11px; }
+.gallery-item.selected .gallery-check-mark { background: #7858e0; border-color: #7858e0; }
+.gallery-empty { display: none; margin: 18px 0; color: #948b9f; font-size: 12px; text-align: center; }
+.gallery-empty.visible { display: block; }

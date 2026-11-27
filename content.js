@@ -6,6 +6,8 @@
   const seen = new Set();
   const videoStates = new WeakMap();
   const pagePorts = new Set();
+  const MAX_LINKED_MEDIA = 80;
+  const MEDIA_FILE_PATTERN = /\.(mp3|m4a|aac|oga|ogg|opus|wav|flac|weba|mp4|m4v|webm|mov)(?:[?#]|$)/i;
   const MSE_CAPTURE_PORT = "MEDIA_MSE_CAPTURE";
   const CAPTURE_CHUNK_BYTES = 256 * 1024;
   const MAX_CAPTURE_QUEUE_BYTES = 192 * 1024 * 1024;
@@ -132,8 +134,26 @@
         playbackId: state?.playbackId || ""
       });
     }
+    items.push(...linkedMedia());
     if (items.length) return sendMessage({ type: "PAGE_MEDIA", items });
     return Promise.resolve();
+  }
+
+  /** Finds media files referenced by links or already fetched by the page (audio included). */
+  function linkedMedia() {
+    const items = [];
+    const addUrl = value => {
+      if (items.length >= MAX_LINKED_MEDIA) return;
+      const absolute = absoluteUrl(value || "");
+      if (!/^https?:\/\//i.test(absolute) || seen.has(absolute) || !MEDIA_FILE_PATTERN.test(absolute)) return;
+      seen.add(absolute);
+      items.push({ url: absolute, contentType: "", title: document.title });
+    };
+    for (const anchor of document.querySelectorAll("a[href]")) addUrl(anchor.getAttribute("href"));
+    if (typeof performance !== "undefined" && typeof performance.getEntriesByType === "function") {
+      for (const entry of performance.getEntriesByType("resource")) addUrl(entry.name);
+    }
+    return items;
   }
 
   function hlsUrlsIn(value, result = new Set()) {
@@ -351,16 +371,18 @@
 
   function videoForBlob(blobUrl) {
     if (!blobUrl) return null;
-    return [...document.querySelectorAll("video")].find(video => video.src === blobUrl) || null;
+    return [...document.querySelectorAll("video, audio")].find(media => media.src === blobUrl) || null;
   }
 
   function reportMseSession(meta) {
     const hasVideo = meta.mimeTypes?.some(type => /^video\//i.test(type));
-    if (!hasVideo || !Number.isFinite(meta.duration) || meta.duration <= 0) return;
+    const hasAudio = meta.mimeTypes?.some(type => /^audio\//i.test(type));
+    if ((!hasVideo && !hasAudio) || !Number.isFinite(meta.duration) || meta.duration <= 0) return;
     const now = Date.now();
     if (now - (mseReportedAt.get(meta.sessionId) || 0) < 5000) return;
     mseReportedAt.set(meta.sessionId, now);
-    const video = videoForBlob(meta.blobUrl);
+    const element = videoForBlob(meta.blobUrl);
+    const video = element?.tagName === "VIDEO" ? element : null;
     sendMessage({
       type: "MSE_MEDIA",
       item: {
@@ -369,7 +391,8 @@
         duration: meta.duration,
         width: meta.width || video?.videoWidth || 0,
         height: meta.height || video?.videoHeight || 0,
-        thumbnail: video ? frameFor(video) : ""
+        thumbnail: video ? frameFor(video) : "",
+        audioOnly: !hasVideo
       }
     });
   }
@@ -472,6 +495,19 @@
       enqueueCaptureMessage(message);
     }
   }
+
+  // Shared with reel-controller.js: content scripts of one extension share this isolated world in a frame.
+  globalThis.HoardiniMse = Object.freeze({
+    /** Returns capture details for the MSE session playing `blobUrl`, or null when no session is known yet. */
+    sessionFor(blobUrl) {
+      for (const meta of mseSessions.values()) {
+        if (meta.blobUrl !== blobUrl || !(meta.duration > 0)) continue;
+        const audioOnly = !meta.mimeTypes?.some(type => /^video\//i.test(type));
+        return { captureId: String(meta.sessionId), duration: meta.duration, audioOnly };
+      }
+      return null;
+    }
+  });
 
   function connectMseHook() {
     if (typeof MessageChannel === "undefined" || typeof window === "undefined") return;

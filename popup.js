@@ -86,7 +86,7 @@ function render() {
   const counts = {
     all: groupedItems.length,
     video: groupedItems.filter(item => matchesFilter(item, "video")).length,
-    audio: groupedItems.filter(item => item.kind === "audio").length,
+    audio: groupedItems.filter(item => matchesFilter(item, "audio")).length,
     stream: groupedItems.filter(item => item.kind === "stream").length
   };
   $("count").textContent = counts.all;
@@ -110,10 +110,10 @@ function orderCapturesLast(list) {
   return [...list.filter(item => item.kind !== "capture"), ...list.filter(item => item.kind === "capture")];
 }
 
-/** Returns whether an item belongs to a filter tab; playback captures count as video. */
+/** Returns whether an item belongs to a filter tab; playback captures count as video, or audio when audio-only. */
 function matchesFilter(item, filter) {
   if (filter === "all") return true;
-  if (filter === "video") return item.kind === "video" || item.kind === "capture";
+  if (item.kind === "capture") return filter === (item.audioOnly ? "audio" : "video");
   return item.kind === filter;
 }
 
@@ -149,7 +149,7 @@ function createCard(item) {
   meta.className = "media-meta";
   const tag = document.createElement("span");
   tag.className = "media-tag";
-  tag.textContent = item.kind === "capture" ? "재생 녹화" : item.format;
+  tag.textContent = item.kind === "capture" ? (item.audioOnly ? "오디오 녹화" : "재생 녹화") : item.format;
   const details = document.createElement("span");
   details.textContent = item.kind === "capture" ? [
     "실시간",
@@ -238,6 +238,27 @@ async function record(item) {
   });
 }
 
+/** Shows the per-site short-form controller toggle on supported pages. */
+async function setupReelToggle() {
+  const site = HoardiniReel.siteOf(currentTabUrl);
+  const toggle = $("reelToggle");
+  toggle.classList.toggle("visible", Boolean(site));
+  if (!site) return;
+  const key = HoardiniReel.SETTINGS_KEY;
+  const render = enabled => {
+    toggle.textContent = enabled ? "컨트롤러 켜짐" : "컨트롤러 꺼짐";
+    toggle.setAttribute("aria-pressed", String(enabled));
+  };
+  const saved = (await chrome.storage.local.get(key))[key] || {};
+  render(saved[site] !== false);
+  toggle.addEventListener("click", async () => {
+    const current = (await chrome.storage.local.get(key))[key] || {};
+    const enabled = current[site] === false;
+    await chrome.storage.local.set({ [key]: { ...current, [site]: enabled } });
+    render(enabled);
+  });
+}
+
 async function refresh() {
   if (tabId === null) return;
   const key = `media:${tabId}`;
@@ -273,6 +294,7 @@ async function init() {
   $("pageTitle").textContent = tab.title || "제목 없는 페이지";
   try { $("pageDomain").textContent = new URL(tab.url).hostname; }
   catch { $("pageDomain").textContent = "이 페이지는 감지할 수 없습니다"; }
+  await setupReelToggle();
   await refresh();
 }
 
@@ -342,6 +364,22 @@ $("selectAreaButton").addEventListener("click", async () => {
   } catch (error) {
     $("status").textContent = `이 페이지에서는 영역을 선택할 수 없습니다: ${error.message || error}`;
   }
+});
+
+$("imagesButton").addEventListener("click", () => {
+  if (tabId === null) return;
+  if (!/^https?:\/\//i.test(currentTabUrl)) {
+    $("status").textContent = "이 페이지에서는 이미지를 찾을 수 없습니다.";
+    return;
+  }
+  // Register with the background before open(): open() may close the popup or never settle.
+  const registration = chrome.runtime.sendMessage({ type: "OPEN_IMAGE_GALLERY", tabId, windowId, title: currentTabTitle, pageUrl: currentTabUrl });
+  chrome.sidePanel.open({ windowId }).catch(() => {});
+  registration.then(response => {
+    $("status").textContent = response?.ok
+      ? "사이드 패널에서 이미지를 모으고 있습니다."
+      : `이미지 갤러리를 열 수 없습니다: ${response?.error || "알 수 없는 오류"}`;
+  }).catch(error => { $("status").textContent = `이미지 갤러리를 열 수 없습니다: ${error.message || error}`; });
 });
 
 $("clearSelectionButton").addEventListener("click", async () => {

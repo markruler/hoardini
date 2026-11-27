@@ -1,4 +1,5 @@
 import { StreamingFFmpeg as FFmpeg } from './ffmpeg-client.js';
+import { createGallery } from './gallery.src.js';
 
 const $ = id => document.getElementById(id);
 const SAFE_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -9,6 +10,9 @@ const CAPTURE_ARM_KEY = 'media-catcher:capture-arm';
 const CAPTURE_CONNECT_TIMEOUT_MS = 45000;
 const CAPTURE_DURATION_TOLERANCE = 2;
 const CAPTURE_MAX_RESUMES = 3;
+// Mid-stream, the tail may only be 0.1 s short; after the page ends the stream, allow 1 s for duration metadata drift.
+const CAPTURE_END_TOLERANCE = 0.1;
+const CAPTURE_END_TOLERANCE_ENDED = 1;
 let job;
 let active = false;
 let loadingJob = false;
@@ -352,22 +356,29 @@ async function fetchFromPage(url, cache = 'force-cache') {
   });
 }
 
-async function ensureStreamRequestHeaders(url) {
-  if (job?.kind !== 'stream' || !job.referrer) return;
-  const referrer = safeUrl(job.referrer);
-  const domain = new URL(url).hostname;
-  if (streamRequestDomains.has(domain)) return;
-  streamRequestDomains.add(domain);
-  const ruleId = 2000000 + (panelTabId % 1000000);
+/** Installs (or replaces) a session rule that restores the page Referer on extension-origin fetches to `domains`. */
+async function setRefererRule(ruleId, referrer, domains) {
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [ruleId],
     addRules: [{
       id: ruleId,
       priority: 1,
-      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Referer', operation: 'set', value: referrer }] },
-      condition: { requestDomains: [...streamRequestDomains], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] }
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Referer', operation: 'set', value: safeUrl(referrer) }] },
+      condition: { requestDomains: [...domains], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] }
     }]
   });
+}
+
+async function clearRefererRule(ruleId) {
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] });
+}
+
+async function ensureStreamRequestHeaders(url) {
+  if (job?.kind !== 'stream' || !job.referrer) return;
+  const domain = new URL(url).hostname;
+  if (streamRequestDomains.has(domain)) return;
+  streamRequestDomains.add(domain);
+  await setRefererRule(2000000 + (panelTabId % 1000000), job.referrer, streamRequestDomains);
 }
 
 async function fetchFromExtension(address, asText, cache = 'default') {
@@ -397,10 +408,10 @@ async function fetchResource(url, asText = false, { fresh = false } = {}) {
   return fetchFromExtension(address, asText);
 }
 
-async function createTemporaryStorage() {
+/** Creates a unique OPFS job directory after removing stale directories that share `prefix`. */
+async function createTemporaryStorage(prefix = `media-catcher-${panelTabId}-`) {
   if (!navigator.storage?.getDirectory) throw new Error('이 Chrome에서는 대용량 임시 디스크 저장소를 사용할 수 없습니다.');
   const root = await navigator.storage.getDirectory();
-  const prefix = `media-catcher-${panelTabId}-`;
   for await (const [name] of root.entries()) {
     if (name.startsWith(prefix)) await root.removeEntry(name, { recursive: true }).catch(() => {});
   }
@@ -602,11 +613,15 @@ function outputName(format) {
   return `${title}.${format}`;
 }
 
-async function validateOutputFile(file, outputFormat) {
+async function validateOutputFile(file, outputFormat, { audioOnly = false } = {}) {
   if (!file.size) throw new Error('완성된 파일이 비어 있습니다.');
   if (outputFormat !== 'mp4') return;
   const header = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
   const tracks = StreamParser.mediaTracks(header, 'mp4');
+  if (audioOnly) {
+    if (!tracks.audio) throw new Error('완성된 파일에 오디오 트랙이 없습니다.');
+    return;
+  }
   if (!tracks.video) throw new Error('완성된 파일에 영상 트랙이 없습니다. 오디오 전용 재생목록이 선택되었을 수 있습니다.');
   if (!tracks.audio) throw new Error('선택한 재생목록에 오디오 트랙이 없습니다. 팝업에서 상위 HLS 재생목록이나 다른 화질 항목을 선택하세요.');
 }
@@ -747,7 +762,16 @@ async function downloadDirect() {
   }
 }
 
-async function mergeAndSave(input, temporaryStorage) {
+/** Merges the recorded or downloaded tracks with FFmpeg and saves one file; audio-only input becomes .webm or .m4a. */
+async function mergeAndSave(input, temporaryStorage, { audioOnly = false } = {}) {
+  if (audioOnly && input.length === 1 && input[0].track.container === 'mp4') {
+    // The ordered capture is already a valid fragmented MP4. The bundled FFmpeg WASM drops the last short Opus
+    // packet when remuxing it, so save the captured bytes unchanged instead.
+    progress('파일 저장 준비', 90, '녹화한 오디오를 변환 없이 그대로 저장합니다.');
+    await validateOutputFile(input[0].file, 'mp4', { audioOnly: true });
+    await saveBlob(input[0].file, outputName('m4a'));
+    return;
+  }
   progress('변환 엔진 준비', 72, '브라우저에서 FFmpeg를 로드하고 있습니다.');
   const ffmpeg = new FFmpeg();
   runningFFmpeg = ffmpeg;
@@ -771,12 +795,17 @@ async function mergeAndSave(input, temporaryStorage) {
     args.push('-i', `/input/${item.fileName}`);
     item.file = null;
   }
-  if (input.length === 2) args.push('-map', '0:v:0', '-map', '1:a:0');
-  else args.push('-map', '0:v?', '-map', '0:a?');
-  if (outputFormat === 'mp4') {
-    args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-af', 'aresample=async=1',
-      '-movflags', 'frag_keyframe+empty_moov+default_base_moof');
-  } else args.push('-c', 'copy');
+  if (audioOnly) {
+    // Copy the audio as-is. Plain MP4 (.m4a) is safe because the OPFS output device can seek back for the moov box.
+    args.push('-map', '0:a:0', '-c', 'copy');
+  } else {
+    if (input.length === 2) args.push('-map', '0:v:0', '-map', '1:a:0');
+    else args.push('-map', '0:v?', '-map', '0:a?');
+    if (outputFormat === 'mp4') {
+      args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-af', 'aresample=async=1',
+        '-movflags', 'frag_keyframe+empty_moov+default_base_moof');
+    } else args.push('-c', 'copy');
+  }
   args.push('-f', outputFormat, '/media-catcher-output');
   progress('파일 합치는 중', 76, '영상과 음성을 하나의 파일로 만들고 있습니다.', 'merge-progress');
   const outputFileName = `output.${outputFormat}`;
@@ -788,10 +817,10 @@ async function mergeAndSave(input, temporaryStorage) {
   if (code !== 0) throw new Error('세그먼트를 합치지 못했습니다. 코덱 또는 세그먼트 형식이 지원되지 않을 수 있습니다.');
   const outputHandle = await temporaryStorage.directory.getFileHandle(outputFileName);
   const outputBlob = await outputHandle.getFile();
-  await validateOutputFile(outputBlob, outputFormat);
+  await validateOutputFile(outputBlob, outputFormat, { audioOnly });
   ffmpeg.terminate();
   runningFFmpeg = null;
-  await saveBlob(outputBlob, outputName(outputFormat));
+  await saveBlob(outputBlob, outputName(audioOnly && outputFormat === 'mp4' ? 'm4a' : outputFormat));
 }
 
 function storageWriteError(error) {
@@ -997,7 +1026,8 @@ function createCaptureRecorder(storage, expectedDuration) {
     return { ids: new Set(known.filter(matches).map(([id]) => id)), target: expectedDuration || longest };
   }
 
-  function evaluate() {
+  /** `streamEnded` relaxes the tail tolerance once the page signalled the end; mid-stream checks stay strict. */
+  function evaluate({ streamEnded = false } = {}) {
     const { ids, target } = matchingSessions();
     const requiredKinds = new Set([...buffers.values()]
       .filter(buffer => !buffer.ignored && ids.has(buffer.sessionId))
@@ -1008,9 +1038,10 @@ function createCaptureRecorder(storage, expectedDuration) {
       const entries = track?.entries.filter(entry => ids.has(entry.sessionId)) || [];
       if (!entries.length) continue;
       const group = MseCapture.chooseGroup(entries, target);
-      kinds.push({ kind, track, group, coverage: MseCapture.coverage(group.entries, target) });
+      const endTolerance = streamEnded ? CAPTURE_END_TOLERANCE_ENDED : CAPTURE_END_TOLERANCE;
+      kinds.push({ kind, track, group, coverage: MseCapture.coverage(group.entries, target, 0.5, endTolerance) });
     }
-    const complete = target > 0 && requiredKinds.has('video') &&
+    const complete = target > 0 && requiredKinds.size > 0 &&
       [...requiredKinds].every(kind => kinds.find(item => item.kind === kind)?.coverage.complete);
     return { target, kinds, complete };
   }
@@ -1104,6 +1135,11 @@ function recordUntilDone(port, recorder) {
         send({ type: 'ack' });
         return;
       }
+      if (message?.type === 'end') {
+        // endOfStream: every byte of that session is already queued ahead of this message.
+        chain = chain.then(() => { if (!settled) send({ type: 'ack' }); conclude('stream-end'); }).catch(error => finish(error));
+        return;
+      }
       if (message?.type === 'fast-done') {
         send({ type: 'ack' });
         conclude('fast-done');
@@ -1123,9 +1159,9 @@ function recordUntilDone(port, recorder) {
       try {
         await chain;
         await recorder.flush();
-        const evaluation = recorder.evaluate();
-        if (!evaluation.kinds.some(item => item.kind === 'video')) {
-          if (reason === 'manual') finish(new Error('녹화된 영상 데이터가 없습니다. 페이지에서 영상을 재생했는지 확인하세요.'));
+        const evaluation = recorder.evaluate({ streamEnded: reason !== 'complete' });
+        if (!evaluation.kinds.length) {
+          if (reason === 'manual') finish(new Error('녹화된 데이터가 없습니다. 페이지에서 영상이나 오디오를 재생했는지 확인하세요.'));
           return;
         }
         const gaps = evaluation.kinds.flatMap(item => item.coverage.gaps).sort((left, right) => left[0] - right[0]);
@@ -1134,6 +1170,8 @@ function recordUntilDone(port, recorder) {
           finish(null, { evaluation, gaps: evaluation.complete ? [] : gaps });
           return;
         }
+        // An ad or other session ending is not the main video ending; keep recording quietly.
+        if (reason === 'stream-end') return;
         if (reason === 'fast-done' && resumeAttempts < CAPTURE_MAX_RESUMES) {
           resumeAttempts++;
           send({ type: 'resume', from: gaps.length ? Math.max(0, gaps[0][0] - 1) : 0 });
@@ -1212,6 +1250,7 @@ function cancel() {
 async function run() {
   if (active) return;
   active = true;
+  gallery.setJobsActive(true);
   clearWorkLog();
   diagnosticStartedAt = Date.now();
   diagnosticPhase = '작업 준비';
@@ -1237,7 +1276,7 @@ async function run() {
       progress('임시 저장소 준비', 1, '녹화 데이터를 메모리가 아닌 브라우저 임시 디스크에 저장합니다.');
       temporaryStorage = await createTemporaryStorage();
       const captured = await captureMse(temporaryStorage);
-      await mergeAndSave(captured.input, temporaryStorage);
+      await mergeAndSave(captured.input, temporaryStorage, { audioOnly: captured.input.every(item => item.kind === 'audio') });
       if (captured.gaps.length) {
         updateWorkLog('완료', `일부 구간이 녹화되지 않은 채 저장했습니다: ${MseCapture.describeGaps(captured.gaps)}`, 'capture-gaps');
         $('detail').textContent += ` · 누락 구간 ${MseCapture.describeGaps(captured.gaps)}`;
@@ -1303,7 +1342,7 @@ async function run() {
     pendingPageFetch = null;
     pageBlockedOrigins.clear();
     if (streamRequestDomains.size) {
-      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [2000000 + (panelTabId % 1000000)] }).catch(() => {});
+      await clearRefererRule(2000000 + (panelTabId % 1000000)).catch(() => {});
       streamRequestDomains.clear();
     }
     runningFFmpeg?.terminate();
@@ -1313,10 +1352,23 @@ async function run() {
     activeDownloadId = null;
     abortController = null;
     active = false;
+    gallery.setJobsActive(false);
     $('cancel').disabled = true;
     queueMicrotask(() => loadJob(true));
   }
 }
+
+const gallery = createGallery({
+  $,
+  getWindowId: () => panelWindowId,
+  createTemporaryStorage,
+  removeTemporaryStorage,
+  awaitDownload,
+  setRefererRule,
+  clearRefererRule,
+  isSizeLimitEnabled: () => sizeLimitEnabled,
+  safeLimitBytes: SAFE_LIMIT_BYTES
+});
 
 async function init() {
   await loadSizeLimitSetting();
@@ -1325,6 +1377,7 @@ async function init() {
   panelWindowId = tab?.windowId;
   if (panelTabId == null || panelWindowId == null) throw new Error('현재 창과 탭을 찾을 수 없습니다.');
   await loadJob();
+  await gallery.start();
 }
 
 async function loadJob(quiet = false) {
@@ -1342,6 +1395,7 @@ async function loadJob(quiet = false) {
       return;
     }
     job = next;
+    gallery.showView('jobs');
     if (Number.isInteger(job.tabId)) panelTabId = job.tabId;
     if (queue.length) await chrome.storage.session.set({ [key]: queue });
     else await chrome.storage.session.remove(key);

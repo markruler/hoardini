@@ -445,8 +445,11 @@ const MseCapture = (() => {
     return false;
   }
 
-  /** Measures how much of `[0, duration]` the units cover and lists uncovered ranges. */
-  function coverage(units, duration, tolerance = 0.5) {
+  /**
+   * Measures how much of `[0, duration]` the units cover and lists uncovered ranges.
+   * `endTolerance` is how much of the tail may be missing; keep it small until the stream is known to have ended.
+   */
+  function coverage(units, duration, tolerance = 0.5, endTolerance = Math.max(1, tolerance)) {
     const sorted = units.map(unit => ({ start: unit.start, end: Math.max(unit.end, unit.start) }))
       .sort((left, right) => left.start - right.start);
     const merged = [];
@@ -466,7 +469,6 @@ const MseCapture = (() => {
       covered += Math.max(0, end - Math.max(start, cursor));
       cursor = Math.max(cursor, end);
     }
-    const endTolerance = Math.max(1, tolerance);
     if (target - cursor > endTolerance) gaps.push([cursor, target]);
     return { covered, duration: target, ratio: target ? Math.min(1, covered / target) : 0, gaps, complete: target > 0 && !gaps.length };
   }

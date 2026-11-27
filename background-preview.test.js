@@ -22,6 +22,7 @@ function setup() {
       }
     },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+    sidePanel: { open: async options => { listeners.panelOpens = (listeners.panelOpens || 0) + 1; listeners.lastPanel = options; } },
     runtime: {
       sendMessage: async () => {},
       onMessage: { addListener: callback => { listeners.message = callback; } }
@@ -180,4 +181,66 @@ test('background accepts playback-capture jobs', async () => {
   const response = await new Promise(resolve => listeners.message({ type: 'ENQUEUE_DOWNLOAD', tabId: 14, windowId: 5, job }, {}, resolve));
   assert.equal(response.ok, true);
   assert.equal(sessionStored['job:window:5'][0].kind, 'capture');
+});
+
+test('background records an image gallery request for the window', async () => {
+  const { sessionStored, listeners } = setup();
+  const response = await new Promise(resolve => listeners.message({
+    type: 'OPEN_IMAGE_GALLERY', tabId: 21, windowId: 6, title: 'Photos', pageUrl: 'https://example.com/photos'
+  }, {}, resolve));
+  assert.equal(response.ok, true);
+  const request = sessionStored['gallery:window:6'];
+  assert.equal(request.tabId, 21);
+  assert.equal(request.pageUrl, 'https://example.com/photos');
+  assert.ok(request.requestedAt > 0);
+  const rejected = await new Promise(resolve => listeners.message({ type: 'OPEN_IMAGE_GALLERY', tabId: 21, windowId: 6, pageUrl: 'chrome://settings' }, {}, resolve));
+  assert.equal(rejected.ok, false);
+});
+
+test('audio-only playback capture cards keep the audioOnly flag', async () => {
+  const { stored, listeners } = setup();
+  const sender = { tab: { id: 22, title: 'Music', url: 'https://music.example/track' }, frameId: 0, url: 'https://music.example/track' };
+  listeners.message({ type: 'MSE_MEDIA', item: { captureId: '1', duration: 200, audioOnly: true } }, sender, () => {});
+  await until(() => stored['media:22']?.length === 1);
+  assert.equal(stored['media:22'][0].audioOnly, true);
+});
+
+test('reel save enqueues a direct job for an http video and opens the window panel', async () => {
+  const { sessionStored, listeners } = setup();
+  const sender = { tab: { id: 31, windowId: 9, title: 'Clip', url: 'https://www.tiktok.com/@u/video/1' }, frameId: 0, url: 'https://www.tiktok.com/@u/video/1' };
+  const response = await new Promise(resolve => listeners.message({
+    type: 'REEL_SAVE', src: 'https://v16.tiktokcdn.example/video/tos/abc', title: 'Clip', duration: 15
+  }, sender, resolve));
+  assert.equal(response.ok, true);
+  assert.equal(response.kind, 'direct');
+  assert.equal(response.panelOpened, true);
+  assert.equal(listeners.lastPanel.windowId, 9);
+  const [job] = sessionStored['job:window:9'];
+  assert.equal(job.kind, 'direct');
+  assert.equal(job.tabId, 31);
+  assert.equal(job.referrer, 'https://www.tiktok.com/@u/video/1');
+  assert.equal(job.format, 'MP4');
+});
+
+test('reel save enqueues a playback capture for a blob video with session details', async () => {
+  const { sessionStored, listeners } = setup();
+  const sender = { tab: { id: 32, windowId: 10, title: 'Reel', url: 'https://www.instagram.com/reel/abc/' }, frameId: 0, url: 'https://www.instagram.com/reel/abc/' };
+  const response = await new Promise(resolve => listeners.message({
+    type: 'REEL_SAVE', src: 'blob:https://www.instagram.com/1', title: 'Reel', capture: { captureId: '4', duration: 21.5 }
+  }, sender, resolve));
+  assert.equal(response.ok, true);
+  const [job] = sessionStored['job:window:10'];
+  assert.equal(job.kind, 'capture');
+  assert.equal(job.url, 'https://www.instagram.com/reel/abc/');
+  assert.equal(job.captureId, '4');
+  assert.equal(job.expectedDuration, 21.5);
+});
+
+test('reel save rejects a blob video without a known capture session', async () => {
+  const { sessionStored, listeners } = setup();
+  const sender = { tab: { id: 33, windowId: 11, url: 'https://www.instagram.com/reel/x/' }, frameId: 0, url: 'https://www.instagram.com/reel/x/' };
+  const response = await new Promise(resolve => listeners.message({ type: 'REEL_SAVE', src: 'blob:https://www.instagram.com/2' }, sender, resolve));
+  assert.equal(response.ok, false);
+  assert.match(response.error, /재생 정보를 찾지 못했습니다/);
+  assert.equal(sessionStored['job:window:11'], undefined);
 });

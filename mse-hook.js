@@ -89,7 +89,7 @@
 
   function videoFor(session) {
     if (!session.blobUrl) return null;
-    for (const video of document.querySelectorAll("video")) {
+    for (const video of document.querySelectorAll("video, audio")) {
       if (video.src === session.blobUrl) return video;
     }
     return null;
@@ -139,14 +139,15 @@
     post({ type: "data", bufferId: info.id, offset: Number(sourceBuffer.timestampOffset) || 0, bytes }, [bytes]);
   }
 
-  function mainVideo() {
+  /** Picks the MSE-backed media element (video or audio) whose duration matches the armed capture. */
+  function mainMedia() {
     let best = null;
     let bestScore = -1;
-    for (const video of document.querySelectorAll("video")) {
+    for (const video of document.querySelectorAll("video, audio")) {
       if (!String(video.src).startsWith("blob:")) continue;
       const duration = Number.isFinite(video.duration) ? video.duration : 0;
       const matches = arm?.expectedDuration ? Math.abs(duration - arm.expectedDuration) <= 2 : true;
-      const score = (matches ? 1e9 : 0) + (video.videoWidth * video.videoHeight || 0);
+      const score = (matches ? 1e9 : 0) + ((video.videoWidth || 0) * (video.videoHeight || 0)) + 1;
       if (score > bestScore) {
         best = video;
         bestScore = score;
@@ -165,7 +166,7 @@
   }
 
   function reportState() {
-    const video = mainVideo();
+    const video = mainMedia();
     if (!video) return;
     post({
       type: "state",
@@ -249,7 +250,7 @@
   }
 
   function switchToRealtime(stalled = false) {
-    const video = fastState?.video || mainVideo();
+    const video = fastState?.video || mainMedia();
     stopFastLoop();
     if (arm) arm.mode = "realtime";
     if (stalled) post({ type: "fast-stalled" });
@@ -257,7 +258,7 @@
   }
 
   function fastTick() {
-    const video = mainVideo();
+    const video = mainMedia();
     if (!video || !fastState) return;
     fastState.video = video;
     const step = decideFastStep(fastState, {
@@ -295,7 +296,7 @@
     stopFastLoop();
     if (!capturing || arm?.mode !== "fast") return;
     fastState = { lastEnd: 0, lastGrowthAt: Date.now(), lastNudgeAt: 0, nudgeUntil: 0, restoreMuted: undefined, video: null };
-    const video = mainVideo();
+    const video = mainMedia();
     if (video && Number.isFinite(from)) seekMain(video, Math.max(0, from));
     fastTimer = setInterval(() => {
       try { fastTick(); } catch { /* Keep page playback unaffected. */ }
