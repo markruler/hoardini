@@ -181,7 +181,7 @@ try {
 
   const panel = await context.newPage();
   panel.on('pageerror', error => console.error('panel:', error.message));
-  await panel.goto(`chrome-extension://${extensionId}/converter.html`);
+  await panel.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
   const jobStartedAt = Date.now();
   await panel.evaluate(async ({ card }) => {
     const current = await chrome.windows.getCurrent();

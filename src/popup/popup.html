@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hoardini</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M7 7.5h10.5c4.7 0 7.5 2.8 7.5 7.2 0 4.5-3 7.8-7.5 7.8H7V7.5Z" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round"/><path d="m14 11.5 8 4.5-8 4.5v-9Z" fill="currentColor"/><path d="M4.5 11v10" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>
+        </div>
+        <div>
+          <h1>Hoardini</h1>
+          <p>찾은 미디어를 간편하게 저장</p>
+        </div>
+      </div>
+      <span class="live" title="현재 탭을 감지하는 중"><span></span> 감지 중</span>
+    </header>
+
+    <section class="page-card" aria-label="현재 페이지">
+      <div class="page-icon" id="pageIcon">◈</div>
+      <div class="page-details">
+        <div class="eyebrow">현재 탭</div>
+        <div class="page-title" id="pageTitle">탭을 확인하는 중…</div>
+        <div class="page-domain" id="pageDomain">미디어 감지 중</div>
+      </div>
+      <button id="reelToggle" class="reel-toggle" type="button" title="쇼츠·릴스 컨트롤러 켜기/끄기" aria-pressed="true">컨트롤러 켜짐</button>
+      <div class="page-pulse" aria-hidden="true"></div>
+    </section>
+
+    <section class="results">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">이 페이지에서 발견</div>
+          <h2>미디어 <span id="count">0</span></h2>
+        </div>
+        <div class="heading-actions">
+          <button class="reload-button" id="reloadButton" title="현재 페이지의 미디어 다시 읽기" type="button">새로고침</button>
+          <button class="select-button" id="selectAreaButton" title="페이지에서 비디오가 있는 영역 선택" type="button">영역 선택</button>
+          <button class="select-button" id="imagesButton" title="이 페이지의 이미지를 사이드 패널에서 모아 보기" type="button">이미지</button>
+          <button class="clear-button" id="clearButton" title="감지 목록 비우기" type="button">비우기</button>
+        </div>
+      </div>
+
+      <div id="selectionBar" class="selection-bar">
+        <span>선택한 영역의 미디어만 표시 중</span>
+        <button id="clearSelectionButton" type="button">전체 보기</button>
+      </div>
+
+      <div class="filters" role="tablist" aria-label="미디어 종류">
+        <button type="button" role="tab" aria-selected="true" class="filter active" data-filter="all">전체 <span id="allCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter" data-filter="video">동영상 <span id="videoCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter" data-filter="audio">오디오 <span id="audioCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter" data-filter="stream">스트림 <span id="streamCount">0</span></button>
+      </div>
+
+      <div id="status" class="status" role="status"></div>
+      <details id="diagnosticPanel" class="diagnostic-panel">
+        <summary><span class="diagnostic-title">최근 작업 진단</span><span class="diagnostic-summary-meta"><span id="diagnosticState"></span><span class="diagnostic-chevron" aria-hidden="true">⌄</span></span></summary>
+        <div class="diagnostic-content" aria-live="polite">
+          <p id="diagnosticSummary"></p>
+          <div class="diagnostic-actions">
+            <button id="copyDiagnosticButton" type="button">진단 내용 복사</button>
+            <button id="clearDiagnosticButton" type="button">지우기</button>
+          </div>
+        </div>
+      </details>
+      <div id="mediaList" class="media-list"></div>
+      <div id="emptyState" class="empty-state">
+        <div class="empty-graphic" aria-hidden="true"><span>▶</span><i></i><b></b></div>
+        <h3>아직 미디어가 없습니다</h3>
+        <p>이 페이지에서 동영상이나 오디오를 재생하면 감지된 파일이 여기에 표시됩니다.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span><span class="footer-dot"></span> 현재 탭 감지 중</span>
+      <span>직접 파일만 저장 <span class="footer-spark">✦</span></span>
+    </footer>
+  </main>
+  <script src="../../generated/popup.js"></script>
+</body>
+</html>

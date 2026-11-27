@@ -112,11 +112,12 @@ Only download media you have the right to save. Respect copyright and the terms 
 ## Development
 
 ```powershell
-npm test        # unit tests
-npm run build   # tests, syntax checks, bundling, and packaging
+npm test        # bundle src/ into generated/ and run the unit tests
+npm run lint    # ESLint
+npm run build   # bundle, tests, lint, and packaging into dist/
 ```
 
-After rebuilding, reload the extension at `chrome://extensions`. If `content.js`, `mse-hook.js`, or `background.js` changed, also refresh the media page.
+Source lives in `src/` as ES modules, one folder per extension part (`background`, `content`, `reel`, `popup`, `panel`, `shared`, `ffmpeg`). The manifest loads the esbuild bundles in `generated/`, so always rebuild after editing. Then reload the extension at `chrome://extensions`, and refresh the media page if `src/content/` or `src/background/` changed.
 
 Optional browser checks (require Chrome at the default Windows path, plus `ffmpeg` and `ffprobe` on `PATH`):
 
@@ -125,6 +126,7 @@ Optional browser checks (require Chrome at the default Windows path, plus `ffmpe
 - `node scripts/gallery-check.mjs` loads the unpacked extension on a fixture page and verifies image discovery, filtering, individual saves, the ZIP, and Referer-protected images byte for byte.
 - `node scripts/reel-check.mjs` routes YouTube, Instagram, TikTok, and Facebook URLs to local fixture pages (no real site is contacted) and verifies the controller overlay, shortcuts, seeking, settings persistence, saving, and site rules.
 - `node scripts/popup-check.mjs` checks the popup layout.
+- `node scripts/load-check.mjs` loads both the project folder and `dist/unpacked` and checks that every bundled asset is present.
 
 Versions follow Semantic Versioning. Repository text files use UTF-8 with LF line endings on every platform.
 

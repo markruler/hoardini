@@ -1,15 +1,20 @@
 {
   "name": "hoardini",
-  "version": "1.23.5",
+  "version": "1.23.6",
   "private": true,
+  "type": "module",
   "scripts": {
-    "test": "node --test",
+    "bundle": "node scripts/bundle.mjs",
+    "lint": "eslint .",
+    "test": "node scripts/bundle.mjs && node --test \"tests/*.test.js\"",
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1"
   },
   "devDependencies": {
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "esbuild": "^0.25.12",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
     "playwright-core": "^1.56.1"
   }
 }

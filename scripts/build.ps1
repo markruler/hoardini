@@ -7,15 +7,38 @@ if (-not $distPath.StartsWith($expectedPrefix, [System.StringComparison]::Ordina
     throw 'Build output must be inside the project directory.'
 }
 
+# Files copied into dist/unpacked at the same relative paths, so the project root and dist/unpacked load identically.
+$packagedFiles = @(
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'manifest.json',
+    'licenses/GPL-2.0.txt',
+    'src/popup/popup.html',
+    'src/popup/popup.css',
+    'src/panel/panel.html',
+    'src/panel/panel.css',
+    'generated/background.js',
+    'generated/content.js',
+    'generated/mse-hook.js',
+    'generated/image-scan.js',
+    'generated/reel.js',
+    'generated/popup.js',
+    'generated/panel.js',
+    'generated/ffmpeg-worker.js',
+    'generated/ffmpeg-core.js',
+    'generated/ffmpeg-core.wasm'
+)
+
 Push-Location $projectRoot
 try {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'node_modules'))) { throw 'Run npm install before building.' }
+
+    # npm test bundles src/ into generated/ before running the unit tests.
     & npm test
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 
-    foreach ($script in @('background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'gallery.src.js', 'media-utils.js', 'popup.js', 'stream-parser.js', 'converter.src.js', 'ffmpeg-client.js', 'ffmpeg-worker.src.js')) {
-        & node --check $script
-        if ($LASTEXITCODE -ne 0) { throw "Syntax check failed: $script" }
-    }
+    & npm run lint
+    if ($LASTEXITCODE -ne 0) { throw 'Lint failed.' }
 
     & node 'scripts/version-check.mjs'
     if ($LASTEXITCODE -ne 0) { throw 'Version check failed.' }
@@ -27,28 +50,18 @@ try {
         Remove-Item -LiteralPath $distPath -Recurse -Force
     }
     $unpackedPath = Join-Path $distPath 'unpacked'
+    New-Item -ItemType Directory -Path $unpackedPath -Force | Out-Null
+
+    foreach ($file in $packagedFiles) {
+        $source = Join-Path $projectRoot $file
+        if (-not (Test-Path -LiteralPath $source)) { throw "Missing build input: $file" }
+        $target = Join-Path $unpackedPath $file
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination $target
+    }
     $iconPath = Join-Path $unpackedPath 'icons'
     New-Item -ItemType Directory -Path $iconPath -Force | Out-Null
-
-    foreach ($file in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'media-utils.js', 'popup.html', 'popup.css', 'popup.js', 'stream-parser.js', 'converter.html', 'converter.css')) {
-        Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $unpackedPath
-    }
     Copy-Item -Path (Join-Path $projectRoot 'icons\*.png') -Destination $iconPath
-    $licensePath = Join-Path $unpackedPath 'licenses'
-    New-Item -ItemType Directory -Path $licensePath -Force | Out-Null
-    Copy-Item -Path (Join-Path $projectRoot 'licenses\*.txt') -Destination $licensePath
-
-    $esbuild = Join-Path $projectRoot 'node_modules\.bin\esbuild.cmd'
-    if (-not (Test-Path -LiteralPath $esbuild)) { throw 'Run npm install before building.' }
-    & $esbuild 'converter.src.js' '--bundle' '--format=esm' '--platform=browser' '--target=chrome109' "--outfile=$projectRoot\converter.js"
-    if ($LASTEXITCODE -ne 0) { throw 'Converter bundle failed.' }
-    & $esbuild 'ffmpeg-worker.src.js' '--bundle' '--format=esm' '--platform=browser' '--target=chrome109' "--outfile=$projectRoot\ffmpeg-worker.js"
-    if ($LASTEXITCODE -ne 0) { throw 'FFmpeg worker bundle failed.' }
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'node_modules\@ffmpeg\core\dist\esm\ffmpeg-core.js') -Destination $projectRoot
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'node_modules\@ffmpeg\core\dist\esm\ffmpeg-core.wasm') -Destination $projectRoot
-    foreach ($file in @('converter.js', 'ffmpeg-worker.js', 'ffmpeg-core.js', 'ffmpeg-core.wasm')) {
-        Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $unpackedPath
-    }
 
     $zipPath = Join-Path $distPath "Hoardini-v$version.zip"
     # Windows PowerShell 5.1 writes backslash entry separators with both Compress-Archive and ZipFile, which breaks
@@ -67,7 +80,7 @@ try {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $entries = @($archive.Entries | ForEach-Object FullName)
-        foreach ($required in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/GPL-2.0.txt', 'manifest.json', 'background.js', 'content.js', 'mse-hook.js', 'mse-capture.js', 'image-scan.js', 'zip-writer.js', 'reel-controller.js', 'popup.html', 'popup.css', 'popup.js', 'media-utils.js', 'converter.html', 'converter.css', 'converter.js', 'stream-parser.js', 'ffmpeg-worker.js', 'ffmpeg-core.js', 'ffmpeg-core.wasm')) {
+        foreach ($required in $packagedFiles + @('icons/icon16.png', 'icons/icon48.png', 'icons/icon128.png')) {
             if ($entries -notcontains $required) { throw "Missing ZIP entry: $required" }
         }
     }

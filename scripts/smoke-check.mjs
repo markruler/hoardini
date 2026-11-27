@@ -79,7 +79,7 @@ try {
   server = createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname).slice(1);
     const media = /^(index|master|video|audio|incomplete)\.m3u8$/.test(name) || /^(segment|video|audio)\d+\.ts$/.test(name) || name === 'stream.key' || name === 'direct.mp4';
-    const asset = /^(converter\.html|converter\.css|converter\.js|media-utils\.js|stream-parser\.js|mse-capture\.js|ffmpeg-worker\.js|ffmpeg-core\.js|ffmpeg-core\.wasm)$/.test(name);
+    const asset = /^(src\/panel\/panel\.(html|css)|generated\/(panel|ffmpeg-worker|ffmpeg-core)\.js|generated\/ffmpeg-core\.wasm)$/.test(name);
     if (!media && !asset) { response.writeHead(404).end(); return; }
     if (pageCacheMode && media) { response.writeHead(410).end(); return; }
     if (directMode && name === 'direct.mp4') { response.writeHead(403, { 'Content-Type': 'text/html' }).end('<html>denied</html>'); return; }
@@ -303,7 +303,7 @@ try {
       }
     };
   }, { origin, separateAudioMode, variantMode, qualityMasterMode, groupedCandidatesMode, noAudioMode, manySegmentsMode, pageCacheMode, directMode, unlimitedMode, cachedFixtures });
-  await page.goto(`${origin}/converter.html`);
+  await page.goto(`${origin}/src/panel/panel.html`);
   if (unlimitedMode) {
     await page.waitForFunction(() => !document.getElementById('sizeLimitEnabled').checked && document.getElementById('sizeLimitWarning').classList.contains('visible'));
   }
@@ -313,6 +313,11 @@ try {
   }
   await page.waitForFunction(() => ['완료', '취소됨', '처리 실패', '시작 실패'].includes(document.getElementById('phase').textContent),
     null, { timeout: 120000 });
+  if (directMode) {
+    // The third job is inserted without a storage event, so only the panel's 1 s queue poll can start it.
+    await page.waitForFunction(() => window.__downloadCount === 3 && document.getElementById('phase').textContent === '완료',
+      null, { timeout: 15000 });
+  }
   if (!directMode) {
     await page.waitForFunction(async () => {
       const root = await navigator.storage.getDirectory();

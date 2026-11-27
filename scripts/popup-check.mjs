@@ -68,7 +68,7 @@ try {
       }
     };
   });
-  await page.goto(pathToFileURL(resolve(import.meta.dirname, '../popup.html')).href);
+  await page.goto(pathToFileURL(resolve(import.meta.dirname, '../src/popup/popup.html')).href);
   await page.waitForSelector('.media-card');
   await page.waitForSelector('.media-thumb.has-image');
   await page.waitForSelector('.diagnostic-panel.visible');

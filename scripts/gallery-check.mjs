@@ -105,7 +105,7 @@ try {
 
   // Opening the gallery tab directly (no popup request) scans the window's active tab.
   const directPanel = await context.newPage();
-  await directPanel.goto(`chrome-extension://${extensionId}/converter.html`);
+  await directPanel.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
   await page.bringToFront();
   await directPanel.click('#tabGallery');
   await directPanel.waitForFunction(() => /이미지 \d+개를 찾았습니다/.test(document.getElementById('galleryStatus').textContent), null, { timeout: 30000 })
@@ -114,7 +114,7 @@ try {
 
   const panel = await context.newPage();
   panel.on('pageerror', error => console.error('panel:', error.message));
-  await panel.goto(`chrome-extension://${extensionId}/converter.html`);
+  await panel.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
   await panel.evaluate(async ({ tabId, url, title }) => {
     const current = await chrome.windows.getCurrent();
     await chrome.storage.session.set({ [`gallery:window:${current.id}`]: { tabId, title, pageUrl: url, requestedAt: Date.now() } });
