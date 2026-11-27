@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hoardini · 미디어 저장</title>
+  <link rel="stylesheet" href="converter.css">
+</head>
+<body>
+  <main class="panel">
+    <div class="panel-context">Chrome 사이드 패널 (Side Panel)</div>
+    <div class="brand"><span class="brand-mark">▶</span><span>Hoardini</span></div>
+    <div class="eyebrow">미디어 다운로드</div>
+    <h1>미디어 파일을 준비하는 중</h1>
+    <p class="intro">원본 페이지의 요청 정보로 파일을 받거나 스트림 세그먼트를 합칩니다. 완료될 때까지 사이드 패널을 열어 두세요.</p>
+    <section class="safety-setting" aria-label="대용량 다운로드 설정">
+      <label><input id="sizeLimitEnabled" type="checkbox" checked><span>1GB 다운로드 안전 제한 사용</span></label>
+      <p id="sizeLimitWarning" class="size-limit-warning">제한을 해제했습니다. 대용량 작업에는 충분한 임시 디스크 공간이 필요하며 Chrome 또는 FFmpeg의 한계로 실패할 수 있습니다.</p>
+    </section>
+    <div id="queueNotice" class="queue-notice" role="status" aria-live="polite"></div>
+    <div class="file-card">
+      <div class="file-icon">≋</div>
+      <div class="file-copy">
+        <div class="copy-row"><strong id="title" class="copy-value">재생목록을 준비하는 중…</strong><button id="copyTitle" class="copy-button" type="button" aria-label="제목 복사">복사</button></div>
+        <div class="copy-row"><span id="url" class="copy-value"></span><button id="copyUrl" class="copy-button" type="button" aria-label="URL 복사">복사</button></div>
+      </div>
+      <span id="format" class="format">HLS</span>
+    </div>
+    <section class="queue-panel" aria-label="다운로드 대기열">
+      <div class="queue-heading"><strong>다운로드 대기열</strong><span id="queueCount">0개</span></div>
+      <ol id="queueList" class="queue-list"></ol>
+      <p id="queueEmpty" class="queue-empty">대기 중인 작업이 없습니다.</p>
+    </section>
+    <div class="progress-heading"><strong id="phase">준비 중</strong><span id="percent">0%</span></div>
+    <div class="progress"><div id="bar"></div></div>
+    <p id="detail" class="detail">재생목록을 읽고 있습니다.</p>
+    <div class="job-actions">
+      <button id="cancel" class="cancel" type="button" disabled>다운로드 취소</button>
+      <button id="captureRealtime" class="capture-realtime" type="button">일반 재생으로 전환</button>
+      <button id="finishCapture" class="finish-capture" type="button">지금까지 저장</button>
+    </div>
+    <div id="error" class="error" role="alert"></div>
+    <button id="retry" class="retry" type="button">다시 시도</button>
+    <section class="work-log-section" aria-label="작업 로그">
+      <div class="work-log-heading"><strong>작업 로그</strong><button id="copyLog" type="button">로그 복사</button></div>
+      <div id="workLog" class="work-log" role="log" aria-live="polite"></div>
+    </section>
+    <p class="note">직접 미디어, 일반 HLS·DASH 파일, 재생 녹화(MSE)를 지원합니다. DRM·실시간 스트림은 처리하지 않습니다.</p>
+  </main>
+  <script src="media-utils.js"></script>
+  <script src="stream-parser.js"></script>
+  <script src="mse-capture.js"></script>
+  <script type="module" src="converter.js"></script>
+</body>
+</html>

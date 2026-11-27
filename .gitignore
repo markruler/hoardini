@@ -1,0 +1,6 @@
+dist/
+node_modules/
+converter.js
+ffmpeg-worker.js
+ffmpeg-core.js
+ffmpeg-core.wasm

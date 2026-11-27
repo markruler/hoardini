@@ -1,0 +1,14 @@
+* text=auto eol=lf
+
+# cmd.exe mishandles labels and goto with LF line endings.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.wasm binary
+*.zip binary

@@ -1,0 +1,15 @@
+{
+  "name": "hoardini",
+  "version": "1.20.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1"
+  },
+  "devDependencies": {
+    "@ffmpeg/core": "^0.12.10",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "esbuild": "^0.25.12",
+    "playwright-core": "^1.56.1"
+  }
+}
