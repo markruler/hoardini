@@ -1,6 +1,6 @@
 {
   "name": "hoardini",
-  "version": "1.22.0",
+  "version": "1.23.5",
   "private": true,
   "scripts": {
     "test": "node --test",

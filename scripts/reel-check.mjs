@@ -9,6 +9,10 @@ const project = resolve(import.meta.dirname, '..');
 const unpacked = join(project, 'dist', 'unpacked');
 const fixture = mkdtempSync(join(tmpdir(), 'media-catcher-reel-fixture-'));
 const profile = mkdtempSync(join(tmpdir(), 'media-catcher-reel-profile-'));
+const downloads = mkdtempSync(join(tmpdir(), 'media-catcher-reel-downloads-'));
+for (const [name, size] of [['small.png', '400x400'], ['big.png', '1200x1200']]) {
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=orange:s=${size}`, '-frames:v', '1', join(fixture, name)]);
+}
 
 for (const [name, color] of [['a.webm', 'red'], ['b.webm', 'blue']]) {
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=240x426:r=30`,
@@ -65,8 +69,43 @@ const msePage = title => `<!doctype html><title>${title}</title><style>body{marg
   }, { once: true });
 </script>`;
 
+// A carousel slide (overflow:hidden + transform) and an Instagram home-feed post whose permalink is a nearby link.
+const carouselPage = `<!doctype html><title>Carousel fixture</title>
+<style>body{margin:0;background:#000} .frame{width:400px;height:700px;margin:0 auto;overflow:hidden} .track{display:flex;transition:none}
+.track > *{flex:none;width:400px;height:700px} img{background:#345}</style>
+<div class="frame"><div class="track" id="track"><video id="a" src="/media/a.webm" muted autoplay loop playsinline></video><img alt=""></div></div>`;
+// Home feed: another post above, then a post whose header holds profile, audio, and author-prefixed reel links, with the
+// video nested 25 levels deep like Instagram's real markup.
+const deepOpen = '<div>'.repeat(25);
+const deepClose = '</div>'.repeat(25);
+const feedMsePage = msePage('Instagram home feed')
+  .replace('<video id="a"', '<a href="/explore/">Explore</a><article><a href="/other/p/otherpost/">1일</a><div style="height:10px"></div></article>' +
+    '<article><header><a href="/zoe/">zoe</a> <a href="/reels/audio/998877/">오리지널 오디오</a> <a href="/zoe/reel/feedpost/">6주</a></header>' + deepOpen + '<video id="a"')
+  .replace('</script>', '</script>' + deepClose + '</article>');
+
+// An Instagram photo post: a transparent overlay covers the <img>, whose srcset offers a 1200 px original. The images are
+// data: URLs because chrome.downloads bypasses Playwright routing and would otherwise reach the real site.
+const dataPng = name => `data:image/png;base64,${readFileSync(join(fixture, name)).toString('base64')}`;
+const photoPage = () => `<!doctype html><title>Instagram photo</title>
+<style>body{margin:0;background:#fff} .post{position:relative;width:500px;height:500px;margin:60px auto} .post img{width:500px;height:500px;display:block}
+.cover{position:absolute;inset:0}</style>
+<div class="post"><img alt="" src="${dataPng('small.png')}" srcset="${dataPng('small.png')} 400w, ${dataPng('big.png')} 1200w" sizes="500px"><div class="cover"></div></div>`;
+
+// YouTube-like layout: a 0 px tall <body> with overflow set and a fixed-position player (the real Shorts DOM).
+const shortsLayoutPage = `<!doctype html><title>Shorts layout fixture</title>
+<style>html,body{margin:0;height:0;overflow:hidden;background:#000} #shorts-container{position:fixed;inset:0;overflow:hidden}
+#shorts-player{position:absolute;left:250px;top:30px;width:400px;height:700px;overflow:hidden} video{width:400px;height:700px}</style>
+<div id="shorts-container"><div id="shorts-player"><video id="a" src="/media/a.webm" muted autoplay loop playsinline></video></div></div>`;
+
 const pages = {
-  'https://www.tiktok.com/@hoardini/video/1': feedPage('TikTok fixture', `${mediaOrigin}/a.webm`, `${mediaOrigin}/b.webm`),
+  'https://www.youtube.com/shorts/layout': shortsLayoutPage,
+  'https://www.instagram.com/p/photo/': photoPage(),
+  'https://www.instagram.com/p/carousel/': carouselPage,
+  'https://www.instagram.com/': feedMsePage,
+  'https://www.instagram.com/zoe/reel/feedpost/': msePage('Instagram post'),
+  'https://www.instagram.com/stories/someone/3512345678901234567/': msePage('Instagram story'),
+  // TikTok plays its visible video through an element styled with opacity 0.
+  'https://www.tiktok.com/@hoardini/video/1': feedPage('TikTok fixture', `${mediaOrigin}/a.webm`, `${mediaOrigin}/b.webm`).replace('</style>', 'video{opacity:0}</style>'),
   'https://www.instagram.com/reel/abc/': msePage('Instagram fixture'),
   'https://www.youtube.com/shorts/test1': feedPage('Shorts fixture', '/media/a.webm', '/media/b.webm'),
   'https://www.youtube.com/watch?v=test1': feedPage('Watch fixture', '/media/a.webm', '/media/b.webm'),
@@ -79,7 +118,12 @@ try {
     channel: 'chromium',
     headless: true,
     viewport: { width: 900, height: 760 },
-    args: [`--disable-extensions-except=${unpacked}`, `--load-extension=${unpacked}`, '--autoplay-policy=no-user-gesture-required']
+    acceptDownloads: true,
+    downloadsPath: downloads,
+    // Routing answers page requests before DNS; anything that bypasses it (downloads, extension fetches) must fail
+    // instead of reaching the real sites.
+    args: [`--disable-extensions-except=${unpacked}`, `--load-extension=${unpacked}`, '--autoplay-policy=no-user-gesture-required',
+      '--host-resolver-rules=MAP www.youtube.com ~NOTFOUND, MAP www.instagram.com ~NOTFOUND, MAP www.tiktok.com ~NOTFOUND, MAP www.facebook.com ~NOTFOUND']
   });
   await context.route(/^https:\/\/www\.(tiktok|instagram|youtube|facebook)\.com\//, route => {
     const url = new URL(route.request().url());
@@ -120,8 +164,16 @@ try {
   const barBox = await bar.boundingBox();
   const videoBox = await page.locator('#a').boundingBox();
   if (barBox.y + barBox.height > videoBox.y + videoBox.height + 1 || barBox.x < videoBox.x - 1) throw new Error(`Overlay is not inside the active video: ${JSON.stringify({ barBox, videoBox })}`);
+  const barLook = () => bar.evaluate(element => ({ opacity: getComputedStyle(element).opacity, pointer: getComputedStyle(element).pointerEvents }));
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  const idle = await barLook();
+  if (idle.opacity !== '0' || idle.pointer !== 'none') throw new Error(`The bar must be invisible and click-through until the video is hovered: ${JSON.stringify(idle)}`);
 
   await page.mouse.move(videoBox.x + 100, videoBox.y + 100);
+  await page.waitForTimeout(250);
+  const hovered = await barLook();
+  if (hovered.opacity !== '1' || hovered.pointer !== 'auto') throw new Error(`Hovering the video did not reveal the bar: ${JSON.stringify(hovered)}`);
   const before = await videoState('a');
   await page.keyboard.press('k');
   const toggled = await videoState('a');
@@ -154,6 +206,7 @@ try {
   const secondBox = await page.locator('#b').boundingBox();
   const movedBar = await bar.boundingBox();
   if (movedBar.y < secondBox.y || movedBar.y > secondBox.y + secondBox.height) throw new Error('Overlay did not move to the second video.');
+  await page.mouse.move(secondBox.x + 100, secondBox.y + 100);
 
   let clickedAt = Date.now();
   await page.locator('[data-hoardini-reel] .save').click();
@@ -174,6 +227,7 @@ try {
   await page.waitForFunction(() => document.getElementById('a').readyState >= 2 && document.getElementById('a').duration > 0, null, { timeout: 15000 });
   await bar.waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForTimeout(800);
+  await page.mouse.move(450, 200);
   clickedAt = Date.now();
   await page.locator('[data-hoardini-reel] .save').click();
   const captureJob = await waitForSavedJob(clickedAt);
@@ -184,6 +238,70 @@ try {
     const toast = await page.locator('[data-hoardini-reel] .toast').textContent().catch(() => '');
     throw new Error(`Save did not enqueue a playback capture for the blob reel: ${JSON.stringify(captureJob)} (toast: ${toast})`);
   }
+
+  // Carousel: sliding the video out of its overflow:hidden frame hides the bar even though the video stays in the viewport.
+  await page.goto('https://www.instagram.com/p/carousel/');
+  await page.waitForFunction(() => document.getElementById('a').readyState >= 2);
+  await bar.waitFor({ state: 'visible', timeout: 10000 });
+  await page.evaluate(() => { document.getElementById('track').style.transform = 'translateX(-400px)'; });
+  await bar.waitFor({ state: 'hidden', timeout: 3000 });
+
+  // Home feed: saving a blob video offers its permalink, and the button opens that post.
+  await page.goto('https://www.instagram.com/');
+  await page.waitForFunction(() => document.getElementById('a').readyState >= 2 && document.getElementById('a').duration > 0, null, { timeout: 15000 });
+  await bar.waitFor({ state: 'visible', timeout: 10000 });
+  await page.mouse.move(450, 200);
+  await page.locator('[data-hoardini-reel] .save').click();
+  const openPermalink = page.locator('[data-hoardini-reel] .toast button');
+  await openPermalink.waitFor({ state: 'visible', timeout: 3000 });
+  if ((await openPermalink.textContent()) !== '새 탭에서 영상 주소 열기') throw new Error('The feed toast did not offer to open the permalink.');
+  const [permalinkTab] = await Promise.all([context.waitForEvent('page'), openPermalink.click()]);
+  await permalinkTab.waitForURL('https://www.instagram.com/zoe/reel/feedpost/');
+  if (page.url() !== 'https://www.instagram.com/') throw new Error(`The feed tab should stay on the feed: ${page.url()}`);
+  await permalinkTab.close();
+
+  // Story item: the story URL is already the permalink, so Save queues the capture directly without a redirect offer.
+  await page.goto('https://www.instagram.com/stories/someone/3512345678901234567/');
+  await page.waitForFunction(() => document.getElementById('a').readyState >= 2 && document.getElementById('a').duration > 0, null, { timeout: 15000 });
+  await bar.waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForTimeout(800);
+  await page.mouse.move(450, 200);
+  clickedAt = Date.now();
+  await page.locator('[data-hoardini-reel] .save').click();
+  const storyJob = await waitForSavedJob(clickedAt);
+  if (storyJob?.kind !== 'capture') throw new Error(`Saving a story did not queue a playback capture: ${JSON.stringify(storyJob)}`);
+
+  // Photo post: hovering the image (under a transparent overlay) shows a save button that downloads the largest srcset source.
+  await page.goto('https://www.instagram.com/p/photo/');
+  await page.waitForFunction(() => document.querySelector('.post img').complete);
+  const photoSave = page.locator('[data-hoardini-reel] .photo-save');
+  await page.mouse.move(20, 20);
+  await page.waitForTimeout(200);
+  if (await photoSave.isVisible()) throw new Error('The photo save button is visible without hovering the photo.');
+  const photoBox = await page.locator('.post img').boundingBox();
+  await page.mouse.move(photoBox.x + photoBox.width / 2, photoBox.y + photoBox.height / 2);
+  await photoSave.waitFor({ state: 'visible', timeout: 3000 });
+  const photoClickedAt = Date.now();
+  await photoSave.click();
+  const toast = page.locator('[data-hoardini-reel] .toast');
+  await page.waitForFunction(() => /사진을 저장했습니다|저장할 수 없습니다/.test(document.querySelector('[data-hoardini-reel]').shadowRoot.querySelector('.toast').textContent), null, { timeout: 15000 });
+  const photoToast = await toast.textContent();
+  if (!photoToast.includes('사진을 저장했습니다')) throw new Error(`Photo save failed: ${photoToast}`);
+  const savedPhoto = await worker.evaluate(async since => (await chrome.downloads.search({ state: 'complete', orderBy: ['-startTime'] }))
+    .find(item => new Date(item.startTime).getTime() >= since - 1000), photoClickedAt);
+  if (savedPhoto?.url !== dataPng('big.png')) throw new Error(`The photo button did not download the largest srcset candidate: ${savedPhoto?.url?.slice(0, 60)}`);
+  if (!readFileSync(savedPhoto.filename).equals(readFileSync(join(fixture, 'big.png')))) throw new Error('The saved photo bytes differ from the 1200 px source.');
+
+  // Real YouTube layout: a zero-height <body> with overflow must not hide the bar.
+  await page.goto('https://www.youtube.com/shorts/layout');
+  await page.waitForFunction(() => document.getElementById('a').readyState >= 2);
+  await bar.waitFor({ state: 'visible', timeout: 10000 });
+  await page.mouse.move(450, 300);
+  await page.mouse.move(460, 310);
+  await page.waitForTimeout(300);
+  if ((await bar.evaluate(element => getComputedStyle(element).opacity)) !== '1') throw new Error('Hovering a Shorts-layout video did not reveal the bar.');
+  const shortsBar = await bar.boundingBox();
+  if (Math.abs(shortsBar.width - (400 - 16)) > 1) throw new Error(`The bar should span the video width minus 16 px: ${shortsBar.width}`);
 
   // YouTube Shorts and Facebook Reels show the overlay; a regular YouTube watch page does not.
   for (const url of ['https://www.youtube.com/shorts/test1', 'https://www.facebook.com/reel/42']) {
@@ -200,10 +318,10 @@ try {
   await bar.waitFor({ state: 'visible', timeout: 10000 });
   await worker.evaluate(() => chrome.storage.local.set({ 'settings:reelController': { youtube: false } }));
   await bar.waitFor({ state: 'hidden', timeout: 5000 });
-  console.log('Reel controller: overlay placement, shortcuts, seek, persistence across videos, direct and capture saves, site rules, and the per-site toggle all work.');
+  console.log('Reel controller: overlay placement, shortcuts, seek, persistence across videos, direct and capture saves, the photo save button, site rules, and the per-site toggle all work.');
 } finally {
   if (context) await context.close();
-  for (const path of [fixture, profile]) {
+  for (const path of [fixture, profile, downloads]) {
     if (!resolve(path).startsWith(resolve(tmpdir()) + '\\')) throw new Error(`Unsafe cleanup path: ${path}`);
     rmSync(path, { recursive: true, force: true });
   }

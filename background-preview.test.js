@@ -23,6 +23,11 @@ function setup() {
     },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     sidePanel: { open: async options => { listeners.panelOpens = (listeners.panelOpens || 0) + 1; listeners.lastPanel = options; } },
+    downloads: {
+      download: async options => { listeners.downloads = [...(listeners.downloads || []), options]; return 77; },
+      search: async () => [{ id: 77, state: listeners.downloadState || 'complete', error: listeners.downloadError }],
+      onChanged: { addListener: () => {}, removeListener: () => {} }
+    },
     runtime: {
       sendMessage: async () => {},
       onMessage: { addListener: callback => { listeners.message = callback; } }
@@ -35,7 +40,7 @@ function setup() {
       onUpdated: { addListener: () => {} }
     }
   };
-  const context = vm.createContext({ chrome, URL, crypto, Date, console });
+  const context = vm.createContext({ chrome, URL, crypto, Date, console, setTimeout, clearTimeout });
   context.importScripts = file => vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'background.js'), 'utf8'), context);
   return { stored, sessionStored, listeners };
@@ -243,4 +248,28 @@ test('reel save rejects a blob video without a known capture session', async () 
   assert.equal(response.ok, false);
   assert.match(response.error, /재생 정보를 찾지 못했습니다/);
   assert.equal(sessionStored['job:window:11'], undefined);
+});
+
+test('image save downloads the photo under Hoardini/<title>/ and reports completion', async () => {
+  const { listeners } = setup();
+  const sender = { tab: { id: 41, windowId: 3, title: 'zoe on Instagram' }, frameId: 0, url: 'https://www.instagram.com/p/abc/' };
+  const response = await new Promise(resolve => listeners.message({
+    type: 'IMAGE_SAVE', url: 'https://scontent.cdninstagram.com/v/t51/photo_n.jpg?stp=dst', name: 'photo_n.jpg', title: 'zoe: "hi" | Instagram'
+  }, sender, resolve));
+  assert.equal(response.ok, true);
+  assert.equal(listeners.downloads[0].filename, 'Hoardini/zoe hi Instagram/photo_n.jpg');
+  assert.equal(listeners.downloads[0].conflictAction, 'uniquify');
+});
+
+test('image save reports a server refusal and rejects non-image URLs', async () => {
+  const { listeners } = setup();
+  listeners.downloadState = 'interrupted';
+  listeners.downloadError = 'SERVER_FORBIDDEN';
+  const sender = { tab: { id: 42, title: 'Page' }, frameId: 0, url: 'https://www.instagram.com/p/x/' };
+  const refused = await new Promise(resolve => listeners.message({ type: 'IMAGE_SAVE', url: 'https://cdn.example/a.jpg', name: 'a.jpg' }, sender, resolve));
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /403/);
+  const invalid = await new Promise(resolve => listeners.message({ type: 'IMAGE_SAVE', url: 'javascript:alert(1)', name: 'x' }, sender, resolve));
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /이미지 주소/);
 });

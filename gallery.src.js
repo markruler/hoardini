@@ -241,6 +241,23 @@ export function createGallery(deps) {
     await scan();
   }
 
+  /** Scans the window's active tab when the gallery tab is opened directly, without a popup request. */
+  async function scanActiveTab() {
+    const windowId = getWindowId();
+    if (windowId == null || state.busy || state.scanning) return;
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (!Number.isInteger(tab?.id)) return;
+    if (state.request?.tabId === tab.id && state.items.length) return;
+    if (!/^https?:\/\//i.test(tab.url || '')) {
+      setStatus('이 페이지에서는 이미지를 찾을 수 없습니다. 웹페이지 탭을 연 뒤 다시 검색하세요.');
+      return;
+    }
+    state.request = { tabId: tab.id, title: tab.title || '', pageUrl: tab.url, requestedAt: Date.now() };
+    state.hiddenTypes.clear();
+    $('galleryPage').textContent = tab.title || tab.url;
+    await scan();
+  }
+
   async function fetchImage(item, signal) {
     const response = await fetch(item.url, { credentials: 'include', signal });
     if (!response.ok) throw new Error(`서버 응답 ${response.status}`);
@@ -379,7 +396,12 @@ export function createGallery(deps) {
   }
 
   function start() {
-    for (const tab of document.querySelectorAll('.panel-tab')) tab.addEventListener('click', () => showView(tab.dataset.view));
+    for (const tab of document.querySelectorAll('.panel-tab')) {
+      tab.addEventListener('click', () => {
+        showView(tab.dataset.view);
+        if (tab.dataset.view === 'gallery') scanActiveTab().catch(error => setStatus(`이미지를 찾을 수 없습니다: ${describeError(error)}`));
+      });
+    }
     $('galleryMinSize').addEventListener('change', refreshVisibility);
     $('galleryHideSmall').addEventListener('change', refreshVisibility);
     $('gallerySelectAll').addEventListener('click', () => {
@@ -390,7 +412,7 @@ export function createGallery(deps) {
       for (const item of state.items) toggleSelection(item, false);
       updateCounts();
     });
-    $('galleryRescan').addEventListener('click', () => scan());
+    $('galleryRescan').addEventListener('click', () => (state.request ? scan() : scanActiveTab()));
     $('gallerySave').addEventListener('click', () => save('files'));
     $('galleryZip').addEventListener('click', () => save('zip'));
     $('galleryCancel').addEventListener('click', () => state.busy?.abort());

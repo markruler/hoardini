@@ -14,6 +14,10 @@ const downloads = mkdtempSync(join(tmpdir(), 'media-catcher-capture-downloads-')
 const mp4Mode = process.argv.includes('--mp4');
 const fastMode = process.argv.includes('--fast');
 const audioOnlyMode = process.argv.includes('--audio-only');
+// --reload: the armed page reloads itself once shortly after loading, like TikTok on a first visit.
+const reloadMode = process.argv.includes('--reload');
+// --mislabeled: the audio SourceBuffer is declared as video/webm; codecs="opus", as some players do.
+const mislabeledMode = process.argv.includes('--mislabeled');
 const DURATION = fastMode ? 30 : 6;
 const LOOKAHEAD_SECONDS = 3;
 
@@ -55,13 +59,18 @@ const allTracks = mp4Mode
   ? [{ url: '/video.media', mime: 'video/mp4; codecs="vp09.00.10.08"' }, { url: '/audio.media', mime: 'audio/mp4; codecs="opus"' }]
   : [{ url: '/video.media', mime: 'video/webm; codecs="vp9"' }, { url: '/audio.media', mime: 'audio/webm; codecs="opus"' }];
 // --audio-only plays only the audio track through an <audio> element, like a music player.
-const tracks = audioOnlyMode ? allTracks.filter(track => track.mime.startsWith('audio/')) : allTracks;
+const labeledTracks = mislabeledMode ? allTracks.map(track => (track.mime.startsWith('audio/') ? { ...track, mime: track.mime.replace('audio/', 'video/') } : track)) : allTracks;
+const tracks = audioOnlyMode ? allTracks.filter(track => track.mime.startsWith('audio/')) : labeledTracks;
 const mediaTag = audioOnlyMode ? 'audio' : 'video';
 
 // The default player appends small partial chunks and then re-appends the whole stream to exercise de-duplication.
 // The --fast player buffers only a few seconds ahead of the playhead, like YouTube, so only seeking can finish early.
 const playerHtml = `<!doctype html><title>Capture fixture</title><${mediaTag} id="v" muted playsinline width="320" height="180"></${mediaTag}>
 <script>
+if (${reloadMode} && sessionStorage.getItem('media-catcher:capture-arm') && !sessionStorage.getItem('fixture-reloaded')) {
+  sessionStorage.setItem('fixture-reloaded', '1');
+  setTimeout(() => location.reload(), 1500);
+}
 const tracks = ${JSON.stringify(tracks)};
 const fastMode = ${fastMode};
 const lookahead = ${LOOKAHEAD_SECONDS};
@@ -194,6 +203,8 @@ try {
   if (!result.log.includes('재생 녹화') || !result.log.includes('받음 ')) throw new Error(`Capture progress was not logged:\n${result.log}`);
 
   if (result.log.includes('해석하지 못해')) throw new Error(`Capture lost an element boundary:\n${result.log}`);
+  if (reloadMode && !result.log.includes('다시 시작합니다')) throw new Error(`The self-reload was not detected and recovered:
+${result.log}`);
   if (result.log.includes('일반 재생 녹화로 전환')) throw new Error(`Fast capture fell back to realtime:\n${result.log}`);
   // Realtime capture of the 30 s fixture needs at least 30 s; fast capture must finish well before that, merge included.
   if (fastMode && elapsedSeconds >= 20) throw new Error(`Fast capture took ${elapsedSeconds.toFixed(1)}s for a ${DURATION}s video.`);
@@ -207,6 +218,21 @@ try {
   const kinds = probe.streams.map(stream => `${stream.codec_type}/${stream.codec_name}`);
   const duration = Number(probe.format.duration);
   const hasVideo = probe.streams.some(stream => stream.codec_type === 'video');
+  if (mp4Mode && !audioOnlyMode) {
+    // Video MP4 output must be a plain MP4 (no moof fragments, keyframe table present) so every player can seek.
+    const bytes = readFileSync(outputPath);
+    const topLevel = [];
+    for (let offset = 0; offset + 8 <= bytes.length;) {
+      let size = bytes.readUInt32BE(offset);
+      topLevel.push(bytes.toString('latin1', offset + 4, offset + 8));
+      if (size === 1) size = Number(bytes.readBigUInt64BE(offset + 8));
+      if (!size) break;
+      offset += size;
+    }
+    if (topLevel.includes('moof') || !topLevel.includes('moov') || !bytes.includes(Buffer.from('stss'))) {
+      throw new Error(`Output is not a seekable plain MP4: top-level ${topLevel.join(',')}, stss=${bytes.includes(Buffer.from('stss'))}`);
+    }
+  }
   if (hasVideo === audioOnlyMode || !probe.streams.some(stream => stream.codec_type === 'audio')) {
     throw new Error(`Recorded output has the wrong tracks: ${kinds.join(', ')}`);
   }

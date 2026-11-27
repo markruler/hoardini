@@ -42,18 +42,20 @@ The build also produces `dist/Hoardini-v<version>.zip`, which you can extract an
 
 1. Play the media on the page, then open the Hoardini popup.
 2. Click the download button on a media card. Files, streams, and captures are queued in the side panel, which opens automatically.
-3. Keep the side panel open until the job completes. The file is saved to Chrome's download folder, named after the page title.
+3. Keep the side panel open until the job completes. The file is saved to the `Hoardini` folder inside Chrome's download folder, named after the page title.
 
 Use **새로고침** (Refresh) to rescan the page, **영역 선택** (Select area) to pick a region, and **비우기** (Clear) to reset the list.
 
 ### Saving images
 
-1. Click **이미지** (Images) in the popup. The side panel opens the **이미지** tab and scans every frame of the page.
+1. Click **이미지** (Images) in the popup, or open the **이미지** tab in the side panel directly. Hoardini scans every frame of the current tab.
 2. Narrow the list with the minimum-size and format filters. **작은 이미지 숨김** (hide small images) is on by default and hides tracking pixels and tiny icons.
 3. Select images by clicking, Shift-clicking for a range, or **전체 선택** (select all).
 4. Click **선택 항목 저장** (save selected) to save each file under `Hoardini/<page title>/` in your download folder, or **ZIP으로 저장** (save as ZIP) to get `Hoardini/<page title>.zip`.
 
-Images are fetched with the original page as `Referer`, so most hotlink-protected images still save. Video and stream jobs keep running in the **작업** (Jobs) tab while you use the gallery.
+Images are fetched with the original page as `Referer`, so most hotlink-protected images still save.
+
+On Instagram, TikTok, Facebook, and YouTube Shorts you can also hover over a photo and click its **⬇ 저장** (Save) button to download that single photo in its highest available resolution, without opening the side panel. If a site refuses the direct download, use the **이미지** tab instead. Video and stream jobs keep running in the **작업** (Jobs) tab while you use the gallery.
 
 ## Playback capture
 
@@ -64,11 +66,12 @@ Some players fetch media through a server-driven protocol and play it from a `bl
 - Gaps are detected and re-fetched automatically. If fast capture stalls, Hoardini switches to realtime playback capture. You can also switch manually, or click **지금까지 저장** (save what is captured so far) at any time; missing ranges are listed in the log.
 - Ads are never skipped. They are separate playback sessions and are excluded from the saved file.
 - Segments are ordered by timestamp and de-duplicated before merging, so the saved video frames match the source frames.
+- MP4 files are written as standard (non-fragmented) MP4 with a full keyframe index, so seeking works in every player.
 - Audio-only players (for example web music players that use MSE without DRM) show a **오디오 녹화** (audio capture) card and are saved as `.webm` (Opus) or `.m4a` without re-encoding.
 
 ## Short-form video controller
 
-On YouTube Shorts, Instagram, TikTok, and Facebook Reels, Hoardini adds a compact control bar to the video that is currently on screen. It moves to the next video as you scroll and stays out of the way until you hover over the video.
+On YouTube Shorts, Instagram, TikTok, and Facebook Reels, Hoardini adds a compact control bar to the video that is currently on screen. The bar is invisible and lets clicks through to the site until you hover over the video; a keyboard shortcut also shows it briefly. It follows you to the next video as you scroll, and hides when you swipe a carousel to a photo.
 
 | Key | Action |
 | --- | --- |
@@ -82,7 +85,7 @@ On YouTube Shorts, Instagram, TikTok, and Facebook Reels, Hoardini adds a compac
 
 - Shortcuts use physical keys, so they work with any keyboard layout or input method, and they are ignored while you type in a text field. `↑`, `↓`, and `Space` are left to the site for switching videos and pausing.
 - Volume, mute, and speed carry over to the next video, even when the site mutes new videos automatically.
-- **⬇ 저장** (Save) queues the current video in the side panel: a direct file is downloaded; a video played through MSE is saved with playback capture, which reloads the page, so open the video's own URL (for example `/reel/…` or `/shorts/…`) before saving.
+- **⬇ 저장** (Save) queues the current video in the side panel: a direct file is downloaded; a video played through MSE is saved with playback capture, which reloads the page, so it must run on the video's own URL (for example `/reel/…`, `/p/…`, or `/shorts/…`). In a feed, the save button offers **새 탭에서 영상 주소 열기** (open the video's page in a new tab) when it finds the post's link, so your feed stays where it was; press save again in the new tab.
 - Turn the controller off for a site with the **컨트롤러 켜짐/꺼짐** chip in the popup, or hide it on the current page with **×**.
 - Regular YouTube watch pages keep YouTube's own controls; the bar appears only on Shorts.
 
@@ -118,7 +121,7 @@ After rebuilding, reload the extension at `chrome://extensions`. If `content.js`
 Optional browser checks (require Chrome at the default Windows path, plus `ffmpeg` and `ffprobe` on `PATH`):
 
 - `node scripts/smoke-check.mjs [--direct | --separate-audio --variant | --many-segments | --cancel | ...]` exercises downloads and stream conversion.
-- `node scripts/capture-check.mjs [--mp4 | --fast | --audio-only]` loads the unpacked extension and verifies playback capture end to end, comparing every decoded frame with the source.
+- `node scripts/capture-check.mjs [--mp4 | --fast | --audio-only | --reload]` loads the unpacked extension and verifies playback capture end to end, comparing every decoded frame with the source.
 - `node scripts/gallery-check.mjs` loads the unpacked extension on a fixture page and verifies image discovery, filtering, individual saves, the ZIP, and Referer-protected images byte for byte.
 - `node scripts/reel-check.mjs` routes YouTube, Instagram, TikTok, and Facebook URLs to local fixture pages (no real site is contacted) and verifies the controller overlay, shortcuts, seeking, settings persistence, saving, and site rules.
 - `node scripts/popup-check.mjs` checks the popup layout.

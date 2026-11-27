@@ -103,6 +103,15 @@ try {
   }, tabId);
   if (audio?.kind !== 'audio') throw new Error(`Linked audio was not detected as audio: ${JSON.stringify(audio)}`);
 
+  // Opening the gallery tab directly (no popup request) scans the window's active tab.
+  const directPanel = await context.newPage();
+  await directPanel.goto(`chrome-extension://${extensionId}/converter.html`);
+  await page.bringToFront();
+  await directPanel.click('#tabGallery');
+  await directPanel.waitForFunction(() => /이미지 \d+개를 찾았습니다/.test(document.getElementById('galleryStatus').textContent), null, { timeout: 30000 })
+    .catch(async error => { throw new Error(`Gallery tab did not scan the active tab: ${await directPanel.$eval('#galleryStatus', element => element.textContent)} (${error.message})`); });
+  await directPanel.close();
+
   const panel = await context.newPage();
   panel.on('pageerror', error => console.error('panel:', error.message));
   await panel.goto(`chrome-extension://${extensionId}/converter.html`);

@@ -10,6 +10,8 @@ const CAPTURE_ARM_KEY = 'media-catcher:capture-arm';
 const CAPTURE_CONNECT_TIMEOUT_MS = 45000;
 const CAPTURE_DURATION_TOLERANCE = 2;
 const CAPTURE_MAX_RESUMES = 3;
+const CAPTURE_MAX_RECONNECTS = 3;
+const CAPTURE_RECONNECT_TIMEOUT_MS = 20000;
 // Mid-stream, the tail may only be 0.1 s short; after the page ends the stream, allow 1 s for duration metadata drift.
 const CAPTURE_END_TOLERANCE = 0.1;
 const CAPTURE_END_TOLERANCE_ENDED = 1;
@@ -613,11 +615,34 @@ function outputName(format) {
   return `${title}.${format}`;
 }
 
+/**
+ * Reads one top-level MP4 box by walking box headers only, so a trailing moov (plain MP4) is found without reading
+ * the media data. Returns null when the box is missing or larger than `maxBytes`.
+ */
+async function readTopLevelBox(file, type, maxBytes = 64 * 1024 * 1024) {
+  let offset = 0;
+  while (offset + 8 <= file.size) {
+    const head = new DataView(await file.slice(offset, offset + 16).arrayBuffer());
+    let size = head.getUint32(0);
+    const name = String.fromCharCode(head.getUint8(4), head.getUint8(5), head.getUint8(6), head.getUint8(7));
+    let headerSize = 8;
+    if (size === 1 && head.byteLength >= 16) {
+      size = Number(head.getBigUint64(8));
+      headerSize = 16;
+    } else if (size === 0) size = file.size - offset;
+    if (size < headerSize) return null;
+    if (name === type) return size > maxBytes ? null : new Uint8Array(await file.slice(offset, offset + size).arrayBuffer());
+    offset += size;
+  }
+  return null;
+}
+
 async function validateOutputFile(file, outputFormat, { audioOnly = false } = {}) {
   if (!file.size) throw new Error('완성된 파일이 비어 있습니다.');
   if (outputFormat !== 'mp4') return;
-  const header = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
-  const tracks = StreamParser.mediaTracks(header, 'mp4');
+  const moov = await readTopLevelBox(file, 'moov');
+  if (!moov) throw new Error('완성된 파일에 트랙 정보(moov)가 없습니다.');
+  const tracks = StreamParser.mediaTracks(moov, 'mp4');
   if (audioOnly) {
     if (!tracks.audio) throw new Error('완성된 파일에 오디오 트랙이 없습니다.');
     return;
@@ -671,18 +696,22 @@ function downloadErrorMessage(code) {
   return messages[code] || `Chrome 다운로드가 중단되었습니다${code ? ` (${code})` : ''}.`;
 }
 
+const DOWNLOAD_FOLDER = 'Hoardini';
+
+/** Saves a finished job file under the Hoardini folder of the download directory, like gallery and photo saves. */
 async function saveBlob(blob, filename) {
   throwIfCanceled();
   progress('파일 저장', 96, 'Chrome 다운로드를 시작하고 있습니다.');
   const blobUrl = URL.createObjectURL(blob);
+  const target = `${DOWNLOAD_FOLDER}/${String(filename).replace(/^[\\/]+/, '')}`;
   try {
-    const id = await chrome.downloads.download({ url: blobUrl, filename, conflictAction: 'uniquify', saveAs: false });
+    const id = await chrome.downloads.download({ url: blobUrl, filename: target, conflictAction: 'uniquify', saveAs: false });
     activeDownloadId = id;
     if (abortController.signal.aborted) await chrome.downloads.cancel(id).catch(() => {});
     throwIfCanceled();
     progress('파일 저장', 98, '다운로드가 완료될 때까지 기다리는 중입니다.');
     await awaitDownload(id, abortController.signal);
-    progress('완료', 100, `다운로드 폴더에 파일을 저장했습니다. · 총 소요시간 ${formatElapsedTime(Date.now() - diagnosticStartedAt)}`);
+    progress('완료', 100, `다운로드 폴더의 ${DOWNLOAD_FOLDER} 폴더에 저장했습니다. · 총 소요시간 ${formatElapsedTime(Date.now() - diagnosticStartedAt)}`);
   } finally { URL.revokeObjectURL(blobUrl); }
 }
 
@@ -802,8 +831,9 @@ async function mergeAndSave(input, temporaryStorage, { audioOnly = false } = {})
     if (input.length === 2) args.push('-map', '0:v:0', '-map', '1:a:0');
     else args.push('-map', '0:v?', '-map', '0:a?');
     if (outputFormat === 'mp4') {
-      args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-af', 'aresample=async=1',
-        '-movflags', 'frag_keyframe+empty_moov+default_base_moof');
+      // Plain MP4 (sample tables and keyframe index in a trailing moov) seeks in every player; fragmented MP4 made
+      // Windows players freeze video after a seek. The OPFS output device seeks back to finalize mdat and moov.
+      args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-af', 'aresample=async=1');
     } else args.push('-c', 'copy');
   }
   args.push('-f', outputFormat, '/media-catcher-output');
@@ -846,13 +876,13 @@ function endCaptureConnection() {
   try { connection.port.disconnect(); } catch { /* The page is already gone. */ }
 }
 
-function waitForCapturePort(token) {
+function waitForCapturePort(token, timeoutMs = CAPTURE_CONNECT_TIMEOUT_MS) {
   let cleanup = () => {};
   const promise = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup();
       reject(new Error('새로고침한 페이지에서 녹화를 시작하지 못했습니다. 페이지에서 영상이 재생되는지 확인한 뒤 다시 시도하세요.'));
-    }, CAPTURE_CONNECT_TIMEOUT_MS);
+    }, timeoutMs);
     const onAbort = () => {
       cleanup();
       reject(new DOMException('Download canceled', 'AbortError'));
@@ -919,6 +949,13 @@ function createCaptureRecorder(storage, expectedDuration) {
 
   async function storeUnit(buffer, unit) {
     if (unit.type === 'init') {
+      // The init segment's real tracks override the declared MIME (some players label audio buffers as video/mp4).
+      const actual = MseCapture.initKinds(unit.bytes, buffer.container);
+      const kind = actual.video ? 'video' : actual.audio ? 'audio' : buffer.kind;
+      if (kind !== buffer.kind) {
+        warn(`kind-${buffer.id}`, `선언된 형식(${buffer.mimeType.slice(0, 60)})과 달리 실제 데이터는 ${kind === 'audio' ? '오디오' : '영상'}입니다. 실제 데이터를 기준으로 녹화합니다.`);
+        buffer.kind = kind;
+      }
       buffer.initKey = MseCapture.initKey(unit.bytes, buffer.container);
       if (!inits.has(buffer.initKey)) inits.set(buffer.initKey, { bytes: unit.bytes, container: buffer.container });
       return;
@@ -1086,6 +1123,8 @@ function createCaptureRecorder(storage, expectedDuration) {
   }
 
   async function assemble(evaluation) {
+    const summary = [...buffers.values()].map(buffer => `${buffer.mimeType.slice(0, 50)} → ${buffer.ignored ? '건너뜀' : buffer.kind === 'audio' ? '오디오' : '영상'}`);
+    updateWorkLog('녹화 정리', `녹화한 버퍼 ${summary.length}개: ${summary.join(' / ')}`, 'capture-buffers');
     for (const track of tracks.values()) await track.writable.close();
     const ordered = [...evaluation.kinds].sort((left, right) => (left.kind === 'video' ? 0 : 1) - (right.kind === 'video' ? 0 : 1));
     const input = [];
@@ -1128,7 +1167,10 @@ function recordUntilDone(port, recorder) {
       else resolve(value);
     };
     const onAbort = () => finish(new DOMException('Download canceled', 'AbortError'));
-    const onDisconnect = () => finish(new Error('녹화 중 페이지와의 연결이 끊어졌습니다. 녹화가 끝날 때까지 탭을 닫거나 다른 페이지로 이동하지 마세요.'));
+    const onDisconnect = () => finish(Object.assign(
+      new Error('녹화 중 페이지와의 연결이 끊어졌습니다. 녹화가 끝날 때까지 탭을 닫거나 다른 페이지로 이동하지 마세요.'),
+      { reconnectable: true }
+    ));
     const onMessage = message => {
       if (message?.type === 'state') {
         latestState = message;
@@ -1224,18 +1266,38 @@ async function captureMse(storage) {
     throw error;
   }
   progress('녹화 준비', 4, '새로고침한 페이지에서 플레이어가 시작되기를 기다리고 있습니다.');
-  const port = await waiter.promise;
-  updateWorkLog('재생 녹화', '빠른 녹화: 영상을 재생하지 않고 다음 구간을 미리 받아 옵니다. 탭을 닫지 마세요.', 'capture-guide');
-  const recorder = createCaptureRecorder(storage, expectedDuration);
   try {
-    const result = await recordUntilDone(port, recorder);
-    endCaptureConnection();
-    const input = await recorder.assemble(result.evaluation);
-    return { input, gaps: result.gaps };
-  } catch (error) {
-    await recorder.abort();
-    throw error;
+    let port = await waiter.promise;
+    updateWorkLog('재생 녹화', '빠른 녹화: 영상을 재생하지 않고 다음 구간을 미리 받아 옵니다. 탭을 닫지 마세요.', 'capture-guide');
+    for (let attempt = 0; ; attempt++) {
+      const recorder = createCaptureRecorder(storage, expectedDuration);
+      try {
+        const result = await recordUntilDone(port, recorder);
+        endCaptureConnection();
+        const input = await recorder.assemble(result.evaluation);
+        return { input, gaps: result.gaps };
+      } catch (error) {
+        await recorder.abort();
+        endCaptureConnection();
+        if (!error?.reconnectable || attempt >= CAPTURE_MAX_RECONNECTS) throw error;
+        // The site reloaded itself (TikTok does this on first visits); the page stays armed, so start over.
+        updateWorkLog('재생 녹화', `페이지가 다시 로드되어 녹화를 처음부터 다시 시작합니다 (${attempt + 1}/${CAPTURE_MAX_RECONNECTS}).`, 'capture-reconnect');
+        port = await waitForCapturePort(token, CAPTURE_RECONNECT_TIMEOUT_MS).promise;
+      }
+    }
+  } finally {
+    await disarmCapture();
   }
+}
+
+/** Removes the capture flag from the page so a later reload by the user does not start copying again. */
+async function disarmCapture() {
+  const frameId = Number.isInteger(job?.frameId) && job.frameId >= 0 ? job.frameId : 0;
+  await chrome.scripting.executeScript({
+    target: { tabId: panelTabId, frameIds: [frameId] },
+    func: key => { sessionStorage.removeItem(key); },
+    args: [CAPTURE_ARM_KEY]
+  }).catch(() => {});
 }
 
 function cancel() {

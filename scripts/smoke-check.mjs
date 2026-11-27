@@ -268,7 +268,8 @@ try {
         onChanged: { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener) },
         search: async () => [{ state: 'in_progress' }],
         cancel: async () => {},
-        download: async ({ url }) => {
+        download: async ({ url, filename }) => {
+          if (!String(filename).startsWith('Hoardini/')) throw new Error(`Downloads must go to the Hoardini folder: ${filename}`);
           const output = await originalFetch(url).then(response => response.arrayBuffer());
           if (!directMode) {
             const view = new DataView(output);
@@ -382,6 +383,18 @@ try {
       const output = await page.evaluate(() => window.__outputData);
       const outputPath = join(fixture, 'output.mp4');
       writeFileSync(outputPath, Buffer.from(output));
+      if (!directMode) {
+        const bytes = readFileSync(outputPath);
+        const topLevel = [];
+        for (let offset = 0; offset + 8 <= bytes.length;) {
+          let size = bytes.readUInt32BE(offset);
+          topLevel.push(bytes.toString('latin1', offset + 4, offset + 8));
+          if (size === 1) size = Number(bytes.readBigUInt64BE(offset + 8));
+          if (!size) break;
+          offset += size;
+        }
+        if (topLevel.includes('moof') || !bytes.includes(Buffer.from('stss'))) throw new Error(`Output is not a seekable plain MP4: ${topLevel.join(',')}`);
+      }
       const streams = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', outputPath], { encoding: 'utf8' })).streams;
       if (!streams.some(stream => stream.codec_type === 'video') || !streams.some(stream => stream.codec_type === 'audio')) {
         throw new Error(`Output is missing a media track: ${JSON.stringify(streams)}`);

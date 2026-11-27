@@ -21,6 +21,14 @@ test("hasStableVideoUrl distinguishes single-video pages from feeds", () => {
   assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/reel/abc/"), true);
   assert.equal(Reel.hasStableVideoUrl("https://www.tiktok.com/@user/video/123"), true);
   assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/"), false);
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/stories/someone/3512345678901234567/"), true, "a story item URL is stable");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/stories/highlights/17900000000000000/"), false, "highlights do not name the item");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/stories/someone/"), false);
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/ee1518569/reel/DMabc123xyz/"), true, "author-prefixed reel link");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/ee1518569/p/DMabc123xyz/"), true, "author-prefixed post link");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/reels/audio/1234567890/"), false, "audio pages are not videos");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/ee1518569/reels/"), false, "a profile's reels tab is a feed");
+  assert.equal(Reel.hasStableVideoUrl("https://www.instagram.com/explore/reels/"), false);
   assert.equal(Reel.hasStableVideoUrl("https://www.tiktok.com/foryou"), false);
 });
 
@@ -61,4 +69,38 @@ test("formatTime and rate steps", () => {
   assert.equal(Reel.previousRate(1), 0.75);
   assert.equal(Reel.previousRate(0.25), 0.25);
   assert.equal(Reel.nextRate(1.1), 1.25);
+});
+
+test("pickActiveVideo ignores a video clipped away by a carousel", () => {
+  const viewport = { width: 900, height: 800 };
+  // Slid out of an overflow:hidden carousel: still inside the viewport, but its clipped rectangle is empty.
+  const slidOut = { id: "slid", playing: true, rect: { left: 450, top: 0, right: 850, bottom: 700 }, clip: null };
+  assert.equal(Reel.pickActiveVideo([slidOut], viewport), null);
+  const partlyClipped = { id: "part", playing: false, rect: { left: 0, top: 0, right: 400, bottom: 700 }, clip: { left: 0, top: 0, right: 100, bottom: 700 } };
+  assert.equal(Reel.pickActiveVideo([partlyClipped], viewport), null, "only 25% visible after clipping");
+  const shown = { id: "shown", playing: false, rect: { left: 0, top: 0, right: 400, bottom: 700 }, clip: { left: 0, top: 0, right: 400, bottom: 700 } };
+  assert.equal(Reel.pickActiveVideo([slidOut, shown], viewport).id, "shown");
+});
+
+test("permalinkFrom picks the first same-site single-video link", () => {
+  const feed = "https://www.instagram.com/";
+  assert.equal(Reel.permalinkFrom(["/explore/", "/p/ABC123/", "/reel/XYZ/"], feed), "https://www.instagram.com/p/ABC123/");
+  assert.equal(Reel.permalinkFrom(["/ee1518569/", "/reels/audio/998877/", "/ee1518569/reel/DMcode1/"], feed), "https://www.instagram.com/ee1518569/reel/DMcode1/",
+    "profile and audio links are skipped before the author-prefixed reel link");
+  assert.equal(Reel.permalinkFrom(["https://other.example/reel/1/", "/accounts/"], feed), null, "other sites and non-video links are skipped");
+  assert.equal(Reel.permalinkFrom(["/reel/SAME/#comments"], "https://www.instagram.com/reel/SAME/"), null, "the current page is skipped");
+  assert.equal(Reel.permalinkFrom(["/@user/video/7300000000000000000"], "https://www.tiktok.com/foryou"), "https://www.tiktok.com/@user/video/7300000000000000000");
+  assert.equal(Reel.permalinkFrom(["javascript:void(0)", "/reels/42/"], "https://www.facebook.com/"), "https://www.facebook.com/reels/42/");
+});
+
+test("pickPhoto looks through overlays but yields to videos and skips small images", () => {
+  const overlay = { tagName: "DIV", rect: { width: 600, height: 600 } };
+  const photo = { tagName: "IMG", naturalWidth: 1080, rect: { width: 600, height: 600 } };
+  assert.equal(Reel.pickPhoto([overlay, photo]), photo, "a transparent site overlay above the photo is skipped");
+  const avatar = { tagName: "IMG", naturalWidth: 150, rect: { width: 32, height: 32 } };
+  assert.equal(Reel.pickPhoto([avatar, photo]), null, "the topmost image decides; a tiny avatar does not count");
+  const video = { tagName: "VIDEO", rect: { width: 600, height: 600 } };
+  assert.equal(Reel.pickPhoto([overlay, video, photo]), null, "videos use the control bar instead");
+  assert.equal(Reel.pickPhoto([{ tagName: "IMG", naturalWidth: 120, rect: { width: 300, height: 300 } }]), null, "upscaled thumbnails are skipped");
+  assert.equal(Reel.pickPhoto([overlay]), null);
 });

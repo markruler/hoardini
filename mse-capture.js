@@ -4,6 +4,9 @@ const MseCapture = (() => {
   const SEGMENT_ID = 0x18538067;
   const CLUSTER_ID = 0x1f43b675;
   const INFO_ID = 0x1549a966;
+  const TRACKS_ID = 0x1654ae6b;
+  const TRACK_ENTRY_ID = 0xae;
+  const TRACK_TYPE_ID = 0x83;
   const TIMECODE_SCALE_ID = 0x2ad7b1;
   const CLUSTER_TIMECODE_ID = 0xe7;
   const SIMPLE_BLOCK_ID = 0xa3;
@@ -28,9 +31,53 @@ const MseCapture = (() => {
   }
 
   /** Returns `video` or `audio` for a SourceBuffer MIME type. */
+  const VIDEO_CODECS = /^(avc[13]|hev1|hvc1|dvh[1e]|vp0?8|vp0?9|av01|bytevc1)\b/i;
+  const AUDIO_CODECS = /^(mp4a|opus|vorbis|flac|ac-3|ec-3|mp3|alac|pcm)\b/i;
+
+  /**
+   * Returns `video` or `audio` for a SourceBuffer MIME type. The codecs list wins over the top-level type because some
+   * players declare their audio buffer as `video/mp4; codecs="mp4a.40.2"`.
+   */
   function kindOf(mimeType) {
-    const type = String(mimeType || "").toLowerCase().split("/")[0].trim();
+    const text = String(mimeType || "").toLowerCase();
+    const codecs = (/codecs\s*=\s*"?([^";]*)"?/.exec(text)?.[1] || "").split(",").map(codec => codec.trim()).filter(Boolean);
+    if (codecs.some(codec => VIDEO_CODECS.test(codec))) return "video";
+    if (codecs.length && codecs.every(codec => AUDIO_CODECS.test(codec))) return "audio";
+    const type = text.split("/")[0].trim();
     return type === "video" || type === "audio" ? type : "";
+  }
+
+  /** Reads which track kinds an initialization segment really contains (MP4 `hdlr`, WebM `TrackType`). */
+  function initKinds(bytes, container) {
+    const kinds = { video: false, audio: false };
+    if (container === "mp4") {
+      for (let index = 0; index + 16 <= bytes.length; index++) {
+        if (bytes[index] !== 0x68 || bytes[index + 1] !== 0x64 || bytes[index + 2] !== 0x6c || bytes[index + 3] !== 0x72) continue;
+        const handler = String.fromCharCode(bytes[index + 12], bytes[index + 13], bytes[index + 14], bytes[index + 15]);
+        if (handler === "vide") kinds.video = true;
+        if (handler === "soun") kinds.audio = true;
+      }
+    } else if (container === "webm") {
+      const visit = (start, end) => ebmlChildren(bytes, start, end, (id, childStart, childEnd) => {
+        if (id === TRACKS_ID || id === TRACK_ENTRY_ID) visit(childStart, childEnd);
+        else if (id === TRACK_TYPE_ID) {
+          const type = readUint(bytes, childStart, childEnd - childStart);
+          if (type === 1) kinds.video = true;
+          if (type === 2) kinds.audio = true;
+        }
+      });
+      let pos = 0;
+      while (pos < bytes.length) {
+        const header = readEbmlHeader(bytes, pos);
+        if (!header) break;
+        if (header.id === SEGMENT_ID) { pos += header.headerLength; continue; }
+        if (header.unknown) break;
+        const end = pos + header.headerLength + header.size;
+        if (header.id === TRACKS_ID) visit(pos + header.headerLength, Math.min(end, bytes.length));
+        pos = end;
+      }
+    }
+    return kinds;
   }
 
   function concat(parts) {
@@ -522,7 +569,7 @@ const MseCapture = (() => {
     return gaps.length > limit ? `${shown.join(", ")} 외 ${gaps.length - limit}곳` : shown.join(", ");
   }
 
-  return { containerOf, kindOf, initKey, createTrackParser, startsUnit, coverage, chooseGroup, orderUnits, formatTime, describeGaps };
+  return { containerOf, kindOf, initKinds, initKey, createTrackParser, startsUnit, coverage, chooseGroup, orderUnits, formatTime, describeGaps };
 })();
 
 if (typeof module !== "undefined") module.exports = MseCapture;

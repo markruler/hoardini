@@ -5,6 +5,10 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
   const SEEK_SECONDS = 5;
   const MIN_VISIBLE_RATIO = 0.5;
   const SITE_GUARD_MS = 800;
+  const MAX_PERMALINK_DEPTH = 40;
+  const FLASH_MS = 1500;
+  const MIN_PHOTO_EDGE = 150;
+  const MIN_PHOTO_NATURAL = 200;
   const AUTOPLAY_GUARD_MS = 400;
   const SETTINGS_KEY = "settings:reelController";
   const PLAYBACK_KEY = "settings:reelPlayback";
@@ -35,12 +39,36 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
   function hasStableVideoUrl(href) {
     try {
       const url = new URL(href);
-      return /^\/(shorts|reel|reels|p|tv)\/[^/]+/.test(url.pathname) ||
+      // Instagram story items (/stories/<user>/<id>/) reload to the same item; highlights (/stories/highlights/<id>/) do not.
+      if (/^\/stories\/(?!highlights\/)[^/]+\/\d+/.test(url.pathname)) return true;
+      // Audio pages (/reels/audio/<id>/) are not single videos.
+      if (/^\/reels\/audio\//.test(url.pathname)) return false;
+      // Instagram links may carry the author first: /<user>/reel/<code>/ and /<user>/p/<code>/.
+      return /^\/(?:[^/]+\/)?(shorts|reel|reels|p|tv)\/[^/]+/.test(url.pathname) ||
         /\/video\/\d+/.test(url.pathname) ||
         (url.pathname.startsWith("/watch") && url.searchParams.has("v"));
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Returns the first same-site link that identifies a single video (e.g. /reel/…, /p/…, /video/123), skipping the
+   * current page; used to send feed viewers to a URL where playback capture reloads the same video.
+   */
+  function permalinkFrom(hrefs, currentHref) {
+    let current;
+    try { current = new URL(currentHref); } catch { return null; }
+    for (const href of hrefs) {
+      let url;
+      try { url = new URL(href, current); } catch { continue; }
+      if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+      if (url.hostname !== current.hostname) continue;
+      url.hash = "";
+      if (url.href === current.href || !hasStableVideoUrl(url.href)) continue;
+      return url.href;
+    }
+    return null;
   }
 
   /** Picks the candidate with the largest on-screen area; playing videos win ties; mostly off-screen videos are ignored. */
@@ -51,8 +79,11 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       const { left, top, right, bottom } = candidate.rect;
       const area = Math.max(0, right - left) * Math.max(0, bottom - top);
       if (!area) continue;
-      const visible = Math.max(0, Math.min(right, viewport.width) - Math.max(left, 0)) *
-        Math.max(0, Math.min(bottom, viewport.height) - Math.max(top, 0));
+      // `clip` is the part left after ancestors with overflow clipping (carousels) and the viewport; null means hidden.
+      const box = candidate.clip === undefined ? { left, top, right, bottom } : candidate.clip;
+      if (!box) continue;
+      const visible = Math.max(0, Math.min(box.right, viewport.width) - Math.max(box.left, 0)) *
+        Math.max(0, Math.min(box.bottom, viewport.height) - Math.max(box.top, 0));
       if (visible / area < MIN_VISIBLE_RATIO) continue;
       const better = visible > bestVisible + 1 || (Math.abs(visible - bestVisible) <= 1 && candidate.playing && !best?.playing);
       if (better) {
@@ -61,6 +92,21 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       }
     }
     return best;
+  }
+
+  /**
+   * Picks the photo under the pointer from a top-to-bottom element stack (document.elementsFromPoint), looking through
+   * transparent overlays. Returns null when a video sits above it or the image is too small to be content.
+   */
+  function pickPhoto(stack) {
+    for (const entry of stack) {
+      if (entry.tagName === "VIDEO") return null;
+      if (entry.tagName !== "IMG") continue;
+      const { width, height } = entry.rect;
+      if (width < MIN_PHOTO_EDGE || height < MIN_PHOTO_EDGE || (entry.naturalWidth || 0) < MIN_PHOTO_NATURAL) return null;
+      return entry;
+    }
+    return null;
   }
 
   /** Formats seconds as m:ss or h:mm:ss. */
@@ -96,10 +142,10 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
   const STYLE = `
     :host { all: initial; }
     .bar { position: fixed; left: 0; top: 0; box-sizing: border-box; display: none; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 10px;
-      background: rgba(17, 14, 26, .78); color: #f4f1fb; font: 600 11px/1.2 system-ui, "Segoe UI", sans-serif; opacity: .45; transition: opacity .15s;
-      pointer-events: auto; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+      background: rgba(17, 14, 26, .78); color: #f4f1fb; font: 600 11px/1.2 system-ui, "Segoe UI", sans-serif; opacity: 0; transition: opacity .15s;
+      pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
     .bar.visible { display: flex; }
-    .bar.hot, .bar:hover, .bar:focus-within { opacity: 1; }
+    .bar.hot, .bar.flash { opacity: 1; pointer-events: auto; }
     .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .time { flex: none; font-variant-numeric: tabular-nums; color: #d8d0ea; }
     .spacer { flex: 1; }
@@ -114,9 +160,15 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
     button.on { background: #7858e0; }
     button.save { background: #7858e0; }
     button[hidden] { display: none; }
-    .toast { position: fixed; display: none; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: rgba(17, 14, 26, .92); color: #fff;
+    .toast { position: fixed; display: none; max-width: 300px; padding: 8px 10px; border-radius: 8px; background: rgba(17, 14, 26, .92); color: #fff;
       font: 600 12px/1.4 system-ui, "Segoe UI", sans-serif; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
     .toast.visible { display: block; }
+    .toast.interactive { pointer-events: auto; }
+    .toast button { display: block; height: 26px; margin-top: 8px; background: #7858e0; }
+    .photo-save { position: fixed; left: 0; top: 0; display: none; height: 28px; padding: 0 10px; background: rgba(120, 88, 224, .95); color: #fff;
+      font: 700 12px/1 system-ui, "Segoe UI", sans-serif; pointer-events: auto; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+    .photo-save.visible { display: block; }
+    .photo-save:hover { background: #8f72f0; }
   `;
 
   function element(tag, properties = {}) {
@@ -166,8 +218,16 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       bar.addEventListener(type, event => event.stopPropagation());
     }
     const toast = element("div", { className: "toast" });
-    root.append(style, bar, toast);
-    return { host, bar, toast, play, time, seek, rate, mute, volume, loop, pip, save };
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "touchstart", "touchend", "wheel"]) {
+      toast.addEventListener(type, event => event.stopPropagation());
+    }
+    const photoSave = element("button", { type: "button", className: "photo-save", textContent: "⬇ 저장", title: "이 사진을 원본 해상도로 저장" });
+    photoSave.addEventListener("click", event => { if (event.isTrusted) handlers.photo(); });
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "touchstart", "touchend", "wheel"]) {
+      photoSave.addEventListener(type, event => event.stopPropagation());
+    }
+    root.append(style, bar, toast, photoSave);
+    return { host, bar, toast, photoSave, play, time, seek, rate, mute, volume, loop, pip, save };
   }
 
   /** Starts the controller on a supported page; returns quietly anywhere else. */
@@ -184,24 +244,37 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
     let frameRequested = false;
     let lastHref = location.href;
     let toastTimer = null;
+    let flashTimer = null;
+    let photo = null;
+    let photoPointer = null;
+    let photoFrameRequested = false;
     let ui = null;
 
     const isOn = () => Boolean(site && enabled[site] && !dismissed);
 
     function ensureUi() {
       if (ui) return ui;
-      ui = buildOverlay({ action: runAction, seek: seekTo, seeking: value => { seekingByUser = value; }, volume: setVolume });
+      ui = buildOverlay({ action: runAction, seek: seekTo, seeking: value => { seekingByUser = value; }, volume: setVolume, photo: savePhoto });
       document.documentElement.append(ui.host);
       return ui;
     }
 
-    function showToast(message, duration = 4000) {
+    /** Shows a message above the bar; `action` adds one button that runs only on a real user click. */
+    function showToast(message, duration = 4000, action = null, anchor = null) {
       const { toast, bar } = ensureUi();
-      toast.textContent = message;
-      const rect = bar.getBoundingClientRect();
-      toast.style.left = `${Math.max(8, rect.left)}px`;
-      toast.style.top = `${Math.max(8, rect.top - 52)}px`;
+      const text = element("div", { textContent: message });
+      toast.replaceChildren(text);
+      toast.classList.toggle("interactive", Boolean(action));
+      if (action) {
+        const button = element("button", { type: "button", textContent: action.label });
+        button.addEventListener("click", event => { if (event.isTrusted) action.run(); });
+        toast.append(button);
+      }
       toast.classList.add("visible");
+      // Measure after rendering so multi-line messages sit above the bar instead of covering it.
+      const rect = anchor || bar.getBoundingClientRect();
+      toast.style.left = `${Math.max(8, rect.left)}px`;
+      toast.style.top = `${Math.max(8, rect.top - toast.offsetHeight - 8)}px`;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toast.classList.remove("visible"), duration);
     }
@@ -265,12 +338,48 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       video.addEventListener("ratechange", onMediaChange, options);
     }
 
+    /** Visible part of a video after CSS hiding, ancestor overflow clipping, and the viewport; null when hidden. */
+    function clippedRect(video) {
+      // Opacity is not checked: TikTok plays its visible video through an element styled with opacity 0.
+      if (video.checkVisibility && !video.checkVisibility({ checkVisibilityCSS: true })) return null;
+      let { left, top, right, bottom } = video.getBoundingClientRect();
+      // <body>/<html> overflow applies to the viewport (clipped below), not their own boxes: YouTube's body is 0 px tall.
+      for (let node = video.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+        const clip = node.getBoundingClientRect();
+        left = Math.max(left, clip.left);
+        top = Math.max(top, clip.top);
+        right = Math.min(right, clip.right);
+        bottom = Math.min(bottom, clip.bottom);
+        if (right <= left || bottom <= top) return null;
+      }
+      left = Math.max(left, 0);
+      top = Math.max(top, 0);
+      right = Math.min(right, innerWidth);
+      bottom = Math.min(bottom, innerHeight);
+      return right > left && bottom > top ? { left, top, right, bottom } : null;
+    }
+
     function candidates() {
       return [...document.querySelectorAll("video")].map(video => ({
         video,
         rect: video.getBoundingClientRect(),
+        clip: clippedRect(video),
         playing: !video.paused && !video.ended
       }));
+    }
+
+    /** Briefly reveals the bar after a keyboard shortcut so the change is visible without hovering. */
+    function flashBar() {
+      if (!ui) return;
+      ui.bar.classList.add("flash");
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => ui?.bar.classList.remove("flash"), FLASH_MS);
+    }
+
+    function hideBar() {
+      ui?.bar.classList.remove("visible", "hot", "flash");
     }
 
     function refresh() {
@@ -280,13 +389,14 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
         site = siteOf(location.href);
       }
       if (!isOn()) {
-        if (ui) ui.bar.classList.remove("visible");
+        hideBar();
         attach(null);
         return;
       }
       const chosen = pickActiveVideo(candidates(), { width: innerWidth, height: innerHeight })?.video || null;
       if (chosen !== active) attach(chosen);
-      render();
+      if (!active) hideBar();
+      else render();
     }
 
     function scheduleRefresh() {
@@ -298,11 +408,18 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
     function render() {
       if (!active || !isOn()) return;
       const view = ensureUi();
-      const rect = active.getBoundingClientRect();
-      const width = Math.max(220, Math.min(rect.width - 16, 560));
-      const bottom = Math.min(rect.bottom, innerHeight) - 8;
+      const full = active.getBoundingClientRect();
+      const rect = clippedRect(active);
+      // Slid out of a carousel or scrolled mostly away: hide now and let the next refresh pick another video.
+      if (!rect || ((rect.right - rect.left) * (rect.bottom - rect.top)) / Math.max(1, full.width * full.height) < MIN_VISIBLE_RATIO) {
+        hideBar();
+        scheduleRefresh();
+        return;
+      }
+      const visibleWidth = rect.right - rect.left;
+      const width = Math.max(220, visibleWidth - 16);
       view.bar.style.width = `${width}px`;
-      view.bar.style.transform = `translate(${Math.round(rect.left + (rect.width - width) / 2)}px, ${Math.round(bottom - 62)}px)`;
+      view.bar.style.transform = `translate(${Math.round(rect.left + (visibleWidth - width) / 2)}px, ${Math.round(rect.bottom - 8 - 62)}px)`;
       view.bar.classList.add("visible");
       const duration = Number.isFinite(active.duration) ? active.duration : 0;
       view.play.textContent = active.paused ? "▶" : "❚❚";
@@ -340,13 +457,88 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       savePlayback();
     }
 
+    /** Finds the closest same-site permalink around a feed video by searching outward through its ancestors. */
+    function findPermalink(video) {
+      let node = video.parentElement;
+      for (let depth = 0; node && node !== document.body && depth < MAX_PERMALINK_DEPTH; depth++) {
+        const hrefs = [...node.querySelectorAll("a[href]")].slice(0, 200).map(anchor => anchor.getAttribute("href"));
+        const link = permalinkFrom(hrefs, location.href);
+        if (link) return link;
+        // A post container is the boundary; going higher would reach other posts' links.
+        if (node.tagName === "ARTICLE") return null;
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    /** Shows the photo save button over the content image under the pointer (looking through site overlays). */
+    function updatePhotoButton() {
+      photoFrameRequested = false;
+      if (!isOn() || !photoPointer) {
+        hidePhotoButton();
+        return;
+      }
+      const stack = document.elementsFromPoint(photoPointer.x, photoPointer.y);
+      // While the pointer is on our own button, keep the current photo.
+      if (ui && stack[0] === ui.host && photo) return;
+      const found = pickPhoto(stack.map(node => ({
+        node,
+        tagName: node.tagName,
+        naturalWidth: node.naturalWidth,
+        rect: node.getBoundingClientRect()
+      })));
+      photo = found?.node || null;
+      if (!photo) {
+        hidePhotoButton();
+        return;
+      }
+      const view = ensureUi();
+      const rect = photo.getBoundingClientRect();
+      view.photoSave.classList.add("visible");
+      const left = Math.min(rect.right, innerWidth) - view.photoSave.offsetWidth - 10;
+      view.photoSave.style.transform = `translate(${Math.round(Math.max(rect.left + 10, left))}px, ${Math.round(Math.max(rect.top, 0) + 10)}px)`;
+    }
+
+    function hidePhotoButton() {
+      photo = null;
+      ui?.photoSave.classList.remove("visible");
+    }
+
+    /** Downloads the highest-resolution source of the hovered photo through the browser's download manager. */
+    async function savePhoto() {
+      const image = photo;
+      if (!image) return;
+      const best = HoardiniImageScan.bestSrcsetCandidate(image.getAttribute("srcset"), document.baseURI);
+      const url = best?.url || image.currentSrc || image.src || "";
+      const anchor = image.getBoundingClientRect();
+      if (!/^(https?:|data:image\/)/i.test(url)) {
+        showToast("이 사진은 페이지 안에서 만든 이미지(blob)라 바로 저장할 수 없습니다.", 5000, null, anchor);
+        return;
+      }
+      const name = HoardiniImageScan.suggestName({ url, source: "img" }, 0);
+      showToast("사진을 저장하는 중입니다…", 3000, null, anchor);
+      try {
+        const response = await chrome.runtime.sendMessage({ type: "IMAGE_SAVE", url, name, title: document.title });
+        if (!response?.ok) throw new Error(response?.error || "저장하지 못했습니다.");
+        showToast(`사진을 저장했습니다: ${response.filename || name}`, 4000, null, anchor);
+      } catch (error) {
+        showToast(`사진을 저장할 수 없습니다: ${error.message || error} · 사이드 패널의 이미지 탭에서 다시 시도해 보세요.`, 7000, null, anchor);
+      }
+    }
+
     async function save() {
       const video = active;
       if (!video) return;
       const src = video.currentSrc || video.src || "";
       const blob = src.startsWith("blob:");
       if (blob && !hasStableVideoUrl(location.href)) {
-        showToast("이 페이지는 새로고침하면 다른 영상이 나올 수 있습니다. 영상을 열어 고유 주소(/reel/…, /shorts/…)에서 저장하세요.", 6000);
+        const permalink = findPermalink(video);
+        if (permalink) {
+          showToast("피드에서는 새로고침하면 다른 영상이 나올 수 있어, 이 영상의 고유 주소에서 저장해야 합니다. 새 탭에서 연 뒤 저장을 다시 눌러 주세요.", 12000,
+            { label: "새 탭에서 영상 주소 열기", run: () => window.open(permalink, "_blank", "noopener") });
+        } else {
+          showToast("이 페이지는 새로고침하면 다른 영상이 나올 수 있습니다. 영상을 열어 고유 주소(/reel/…, /shorts/…)에서 저장하세요.", 6000);
+        }
         return;
       }
       const capture = blob ? globalThis.HoardiniMse?.sessionFor(src) || null : null;
@@ -402,14 +594,25 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
       event.preventDefault();
       event.stopImmediatePropagation();
       runAction(action);
+      flashBar();
     }, true);
     document.addEventListener("pointermove", event => {
+      photoPointer = { x: event.clientX, y: event.clientY };
+      if (!photoFrameRequested) {
+        photoFrameRequested = true;
+        requestAnimationFrame(updatePhotoButton);
+      }
       if (!ui || !active) return;
-      const rect = active.getBoundingClientRect();
-      const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      const rect = clippedRect(active);
+      const inside = Boolean(rect) && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
       ui.bar.classList.toggle("hot", inside);
     }, { passive: true });
     window.addEventListener("scroll", scheduleRefresh, { passive: true, capture: true });
+    window.addEventListener("scroll", () => {
+      if (!photoPointer || photoFrameRequested) return;
+      photoFrameRequested = true;
+      requestAnimationFrame(updatePhotoButton);
+    }, { passive: true, capture: true });
     window.addEventListener("resize", scheduleRefresh, { passive: true });
     new MutationObserver(scheduleRefresh).observe(document.documentElement, { childList: true, subtree: true });
     globalThis.navigation?.addEventListener?.("navigatesuccess", scheduleRefresh);
@@ -430,7 +633,7 @@ var HoardiniReel = globalThis.HoardiniReel || (() => {
     return { refresh, runAction };
   }
 
-  return { siteOf, hasStableVideoUrl, pickActiveVideo, formatTime, nextRate, previousRate, shortcutFor, startController, SETTINGS_KEY, PLAYBACK_KEY, SITES, RATES };
+  return { siteOf, hasStableVideoUrl, permalinkFrom, pickActiveVideo, pickPhoto, formatTime, nextRate, previousRate, shortcutFor, startController, SETTINGS_KEY, PLAYBACK_KEY, SITES, RATES };
 })();
 globalThis.HoardiniReel = HoardiniReel;
 

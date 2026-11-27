@@ -41,7 +41,8 @@
     try {
       const raw = sessionStorage.getItem(ARM_KEY);
       if (!raw) return null;
-      sessionStorage.removeItem(ARM_KEY);
+      // Keep the flag: some sites (e.g. TikTok) reload themselves right after loading, and the next load must stay armed.
+      // The side panel removes it when the job ends; the TTL below bounds it otherwise.
       const value = JSON.parse(raw);
       if (typeof value?.token !== "string" || !value.token) return null;
       if (!Number.isFinite(value.createdAt) || Date.now() - value.createdAt > ARM_TTL_MS) return null;

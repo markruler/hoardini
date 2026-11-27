@@ -203,3 +203,9 @@ test("fast capture also drives an MSE-backed audio element", () => {
   assert.equal(audio.currentTime, 24.5);
   assert.equal(audio.paused, true);
 });
+
+test("the arm flag survives page load so a site-initiated reload stays armed", () => {
+  const { context, posted } = loadHook({ arm: { mode: "fast", expectedDuration: 100 } });
+  assert.ok(posted.some(message => message.type === "armed"));
+  assert.notEqual(context.sessionStorage.getItem("media-catcher:capture-arm"), null);
+});

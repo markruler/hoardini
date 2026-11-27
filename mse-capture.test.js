@@ -180,3 +180,24 @@ test("coverage keeps the tail strict until the caller allows a larger end tolera
   assert.equal(MseCapture.coverage(units, 5.6, 0.5, 1).complete, true, "allowed once the stream has ended");
   assert.equal(MseCapture.coverage([{ start: 0, end: 5.95 }], 6, 0.5, 0.1).complete, true);
 });
+
+test("kindOf trusts the codecs list over a misleading top-level type", () => {
+  assert.equal(MseCapture.kindOf('video/mp4; codecs="mp4a.40.2"'), "audio");
+  assert.equal(MseCapture.kindOf('video/webm; codecs="opus"'), "audio");
+  assert.equal(MseCapture.kindOf('video/mp4; codecs="avc1.64001f,mp4a.40.2"'), "video", "muxed buffers are video");
+  assert.equal(MseCapture.kindOf('video/mp4; codecs="hvc1.1.6.L93.B0"'), "video");
+  assert.equal(MseCapture.kindOf("audio/mp4"), "audio");
+  assert.equal(MseCapture.kindOf("video/mp4"), "video");
+});
+
+test("initKinds reads track kinds from MP4 hdlr boxes and WebM TrackType", () => {
+  const hdlr = type => fullBox("hdlr", 0, 0, [...u32(0), ...Buffer.from(type), ...u32(0), ...u32(0), ...u32(0), 0]);
+  const soundInit = Uint8Array.from([...box("ftyp", [...Buffer.from("isom"), ...u32(0)]), ...box("moov", box("trak", box("mdia", hdlr("soun"))))]);
+  assert.deepEqual(MseCapture.initKinds(soundInit, "mp4"), { video: false, audio: true });
+  const muxedInit = Uint8Array.from(box("moov", [...box("trak", box("mdia", hdlr("vide"))), ...box("trak", box("mdia", hdlr("soun")))]));
+  assert.deepEqual(MseCapture.initKinds(muxedInit, "mp4"), { video: true, audio: true });
+  const entry = type => ebml(0xae, [...ebml(0xd7, [1]), ...ebml(0x83, [type])]);
+  const webm = type => Uint8Array.from([...ebml(0x1a45dfa3, ebml(0x4282, [...Buffer.from("webm")])), 0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, ...ebml(0x1654ae6b, entry(type))]);
+  assert.deepEqual(MseCapture.initKinds(webm(2), "webm"), { video: false, audio: true });
+  assert.deepEqual(MseCapture.initKinds(webm(1), "webm"), { video: true, audio: false });
+});
