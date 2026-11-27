@@ -1,15 +1,14 @@
 /* Queue panel: the current job plus the waiting jobs' order, title, and format. */
 import { $, state } from '../state.js';
+import { t } from '../../shared/i18n/index.js';
 
 function showQueueNotice(queueValue, currentJob = state.active ? state.job : null) {
   const queue = Array.isArray(queueValue) ? queueValue : [];
   const notice = $('queueNotice');
   const queued = queue.length;
-  notice.textContent = queued
-    ? `새 다운로드 ${queued}개가 대기 중입니다. 현재 작업이 끝나면 자동으로 시작합니다.`
-    : '';
+  notice.textContent = queued ? t('panel.queue.notice', { count: queued }) : '';
   notice.classList.toggle('visible', queued > 0);
-  $('queueCount').textContent = currentJob ? `진행 1 · 대기 ${queued}` : `대기 ${queued}`;
+  $('queueCount').textContent = currentJob ? t('panel.queue.countActive', { queued }) : t('panel.queue.countIdle', { queued });
   const rows = [];
   if (currentJob) {
     const row = document.createElement('li');
@@ -19,11 +18,11 @@ function showQueueNotice(queueValue, currentJob = state.active ? state.job : nul
     order.textContent = '▶';
     const title = document.createElement('span');
     title.className = 'queue-item-title';
-    title.textContent = currentJob.title || '제목 없는 미디어';
+    title.textContent = currentJob.title || t('panel.jobs.untitled');
     title.title = title.textContent;
     const state = document.createElement('span');
     state.className = 'queue-item-state';
-    state.textContent = '진행 중';
+    state.textContent = t('panel.queue.running');
     row.append(order, title, state);
     rows.push(row);
   }
@@ -35,7 +34,7 @@ function showQueueNotice(queueValue, currentJob = state.active ? state.job : nul
     order.textContent = String(index + 1);
     const title = document.createElement('span');
     title.className = 'queue-item-title';
-    title.textContent = queuedJob.title || '제목 없는 미디어';
+    title.textContent = queuedJob.title || t('panel.jobs.untitled');
     title.title = title.textContent;
     const format = document.createElement('span');
     format.className = 'queue-item-format';

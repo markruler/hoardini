@@ -1,4 +1,6 @@
 /* Isolated-world content script entry: wires media discovery, previews, the area picker, and capture relays. */
+import "./i18n.js";
+import { loadLanguage, watchLanguage } from "../shared/i18n/settings.js";
 import { lifecycle, listeners, onStop } from "./runtime.js";
 import { sendPreview, forgetVideo } from "./preview.js";
 import { scan, scheduleScan, resetSeen } from "./scan.js";
@@ -63,4 +65,6 @@ function start() {
   });
 }
 
+loadLanguage();
+watchLanguage(() => {});
 start();

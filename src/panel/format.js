@@ -1,4 +1,5 @@
-/* Korean text for byte counts, durations, and segment/direct download progress (sizes are estimates). */
+/* Localized text for byte counts, durations, and segment/direct download progress (sizes are estimates). */
+import { t } from '../shared/i18n/index.js';
 function formatTransferBytes(bytes) {
   if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)}GB`;
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)}MB`;
@@ -7,9 +8,9 @@ function formatTransferBytes(bytes) {
 
 function formatRemainingTime(seconds) {
   const value = Math.max(0, Math.ceil(seconds));
-  if (value < 60) return `${value}초`;
-  if (value < 3600) return `${Math.floor(value / 60)}분 ${value % 60}초`;
-  return `${Math.floor(value / 3600)}시간 ${Math.floor((value % 3600) / 60)}분`;
+  if (value < 60) return t('panel.format.seconds', { value });
+  if (value < 3600) return `${t('panel.format.minutes', { value: Math.floor(value / 60) })} ${t('panel.format.seconds', { value: value % 60 })}`;
+  return `${t('panel.format.hours', { value: Math.floor(value / 3600) })} ${t('panel.format.minutes', { value: Math.floor((value % 3600) / 60) })}`;
 }
 
 function formatElapsedTime(milliseconds) {
@@ -17,7 +18,11 @@ function formatElapsedTime(milliseconds) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainder = seconds % 60;
-  return [hours ? `${hours}시간` : '', minutes ? `${minutes}분` : '', `${remainder}초`].filter(Boolean).join(' ');
+  return [
+    hours ? t('panel.format.hours', { value: hours }) : '',
+    minutes ? t('panel.format.minutes', { value: minutes }) : '',
+    t('panel.format.seconds', { value: remainder }),
+  ].filter(Boolean).join(' ');
 }
 
 function segmentDownloadDetail(stats, trackKey, label, index, count, byteLength, isMediaSegment) {
@@ -41,25 +46,31 @@ function segmentDownloadDetail(stats, trackKey, label, index, count, byteLength,
     return sum + item.segmentBytes / item.completedSegments * Math.max(0, item.totalSegments - item.completedSegments);
   }, 0);
   const estimatedTotal = stats.downloadedBytes + estimatedRemaining;
-  const metrics = [`받음 ${formatTransferBytes(stats.downloadedBytes)}`];
+  const metrics = [t('panel.format.received', { size: formatTransferBytes(stats.downloadedBytes) })];
   if (allTracksEstimated && estimatedTotal) {
-    metrics.push(`전체 예상 ${formatTransferBytes(estimatedTotal)}`, `남음 예상 ${formatTransferBytes(estimatedRemaining)}`);
+    metrics.push(
+      t('panel.format.estimatedTotal', { size: formatTransferBytes(estimatedTotal) }),
+      t('panel.format.estimatedRemaining', { size: formatTransferBytes(estimatedRemaining) }),
+    );
   } else if (trackAverage) {
-    metrics.push(`${label} 예상 ${formatTransferBytes(track.segmentBytes + trackRemaining)}`, '전체 크기 계산 중');
+    metrics.push(
+      t('panel.format.trackEstimate', { label, size: formatTransferBytes(track.segmentBytes + trackRemaining) }),
+      t('panel.format.totalPending'),
+    );
   } else {
-    metrics.push('전체 크기 계산 중');
+    metrics.push(t('panel.format.totalPending'));
   }
   if (speed) {
     metrics.push(`${formatTransferBytes(speed)}/s`);
-    if (allTracksEstimated && estimatedTotal) metrics.push(`예상 시간 ${formatRemainingTime(estimatedRemaining / speed)}`);
-    else if (trackAverage) metrics.push(`현재 트랙 예상 시간 ${formatRemainingTime(trackRemaining / speed)}`);
+    if (allTracksEstimated && estimatedTotal) metrics.push(t('panel.format.eta', { time: formatRemainingTime(estimatedRemaining / speed) }));
+    else if (trackAverage) metrics.push(t('panel.format.trackEta', { time: formatRemainingTime(trackRemaining / speed) }));
   }
-  return `${label} ${index}/${count}개 · ${metrics.join(' · ')}`;
+  return t('panel.format.segmentProgress', { label, index, count, metrics: metrics.join(' · ') });
 }
 
 function directDownloadDetail(receivedBytes, totalBytes) {
   const received = `${(receivedBytes / 1048576).toFixed(1)}MB`;
-  if (!totalBytes) return `${received} 받는 중 · 전체 크기 알 수 없음`;
+  if (!totalBytes) return t('panel.format.directUnknown', { received });
   const ratio = Math.min(1, receivedBytes / totalBytes);
   return `${Math.round(ratio * 100)}% · ${received} / ${(totalBytes / 1048576).toFixed(1)}MB`;
 }

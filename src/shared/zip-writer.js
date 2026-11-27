@@ -1,4 +1,10 @@
 /* Streaming store-only ZIP writer (no ZIP64) used by the image gallery. */
+import { registerMessages, t } from "./i18n/index.js";
+import sharedMessages from "./i18n/messages/shared.js";
+
+// The parsers raise translated errors wherever they are bundled, so they carry their own messages.
+registerMessages(sharedMessages);
+
 const MAX_ENTRIES = 0xffff;
 const MAX_OFFSET = 0xffffffff;
 const CRC_TABLE = (() => {
@@ -56,14 +62,14 @@ function createZipWriter(write) {
   let finished = false;
 
   async function addFile(name, bytes, modifiedAt = new Date()) {
-    if (finished) throw new Error("이미 완료된 ZIP 파일에는 항목을 추가할 수 없습니다.");
-    if (entries.length >= MAX_ENTRIES) throw new Error("ZIP 파일 하나에 넣을 수 있는 항목 수(65,535개)를 넘었습니다. 나눠서 저장하세요.");
+    if (finished) throw new Error(t("shared.zip.finished"));
+    if (entries.length >= MAX_ENTRIES) throw new Error(t("shared.zip.tooManyEntries"));
     const finalName = uniqueName(name);
     const nameBytes = encoder.encode(finalName);
     const headerSize = 30 + nameBytes.length;
     const centralSize = entries.reduce((sum, entry) => sum + 46 + entry.nameBytes.length, 0) + 46 + nameBytes.length + 22;
     if (offset + headerSize + bytes.length + centralSize > MAX_OFFSET) {
-      throw new Error("ZIP 파일이 4GB 제한을 넘습니다. 선택 항목을 나눠서 저장하세요.");
+      throw new Error(t("shared.zip.tooLarge"));
     }
     const crc = crc32(bytes);
     const stamp = dosDateTime(modifiedAt);
@@ -88,7 +94,7 @@ function createZipWriter(write) {
   }
 
   async function finish() {
-    if (finished) throw new Error("ZIP 파일을 이미 완료했습니다.");
+    if (finished) throw new Error(t("shared.zip.alreadyFinished"));
     finished = true;
     const centralStart = offset;
     for (const entry of entries) {

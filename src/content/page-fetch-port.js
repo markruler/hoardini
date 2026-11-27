@@ -18,7 +18,7 @@ function onPageFetchPort(port) {
   const abortCurrent = () => {
     if (!current) return;
     current.controller.abort();
-    current.ack?.reject(new Error("전송이 취소되었습니다."));
+    current.ack?.reject(new Error("Transfer canceled."));
     current = null;
   };
   port.onDisconnect.addListener(() => {
@@ -39,7 +39,7 @@ function onPageFetchPort(port) {
     let url;
     try {
       url = new URL(message.url);
-      if (!/^https?:$/.test(url.protocol)) throw new Error("HTTP(S) 주소가 아닙니다.");
+      if (!/^https?:$/.test(url.protocol)) throw new Error("Not an HTTP(S) URL.");
     } catch {
       port.postMessage({ type: "ERROR", id: message.id });
       return;

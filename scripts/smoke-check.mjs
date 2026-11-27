@@ -235,6 +235,7 @@ try {
           };
         } : undefined
       },
+      i18n: { getUILanguage: () => 'ko-KR' },
       storage: {
         local: {
           get: async key => ({ [key]: localStored[key] }),

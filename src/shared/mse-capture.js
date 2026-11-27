@@ -1,4 +1,10 @@
 /* Incremental fMP4/WebM parsers and timeline helpers for MSE playback capture. */
+import { registerMessages, t } from "./i18n/index.js";
+import sharedMessages from "./i18n/messages/shared.js";
+
+// The parsers raise translated errors wherever they are bundled, so they carry their own messages.
+registerMessages(sharedMessages);
+
 const EBML_ID = 0x1a45dfa3;
 const SEGMENT_ID = 0x18538067;
 const CLUSTER_ID = 0x1f43b675;
@@ -18,7 +24,7 @@ const DROPPED_MP4_BOXES = new Set(["styp", "sidx", "ssix", "emsg", "prft", "free
 const MAX_UNIT_BYTES = 256 * 1024 * 1024;
 
 function assertUnitSize(size) {
-  if (size > MAX_UNIT_BYTES) throw new Error("녹화 데이터의 조각 크기가 비정상적으로 큽니다.");
+  if (size > MAX_UNIT_BYTES) throw new Error(t("shared.mse.unitTooLarge"));
 }
 
 /** Returns the capture container implied by a SourceBuffer MIME type. */
@@ -136,7 +142,7 @@ function readEbmlId(bytes, pos) {
   const first = bytes[pos];
   let length = 1;
   while (length <= 4 && !(first & (0x80 >> (length - 1)))) length++;
-  if (length > 4) throw new Error("WebM 요소 ID가 올바르지 않습니다.");
+  if (length > 4) throw new Error(t("shared.mse.webmIdInvalid"));
   if (pos + length > bytes.length) return null;
   return { id: readUint(bytes, pos, length), length };
 }
@@ -146,7 +152,7 @@ function readEbmlSize(bytes, pos) {
   const first = bytes[pos];
   let length = 1;
   while (length <= 8 && !(first & (0x80 >> (length - 1)))) length++;
-  if (length > 8) throw new Error("WebM 요소 크기가 올바르지 않습니다.");
+  if (length > 8) throw new Error(t("shared.mse.webmSizeInvalid"));
   if (pos + length > bytes.length) return null;
   let value = first & (0xff >> length);
   let unknown = value === (0xff >> length);
@@ -194,11 +200,11 @@ function assertClusterStructure(bytes, dataStart, dataEnd) {
   while (pos < dataEnd) {
     const header = readEbmlHeader(bytes, pos);
     if (!header || header.unknown || !CLUSTER_CHILD_IDS.has(header.id)) {
-      throw new Error("WebM 클러스터 구조가 올바르지 않습니다.");
+      throw new Error(t("shared.mse.clusterStructure"));
     }
     pos += header.headerLength + header.size;
   }
-  if (pos !== dataEnd) throw new Error("WebM 클러스터 크기가 내용과 맞지 않습니다.");
+  if (pos !== dataEnd) throw new Error(t("shared.mse.clusterSize"));
 }
 
 function clusterTiming(bytes, dataStart, dataEnd, timecodeScale) {
@@ -224,7 +230,7 @@ function clusterTiming(bytes, dataStart, dataEnd, timecodeScale) {
       }
     }
   });
-  if (clusterTimecode === null) throw new Error("WebM 클러스터에 시작 시각이 없습니다.");
+  if (clusterTimecode === null) throw new Error(t("shared.mse.clusterNoTime"));
   const unit = timecodeScale / 1e9;
   const sorted = [...new Set(relative)].sort((left, right) => left - right);
   let frameStep = 0;
@@ -253,7 +259,7 @@ function unknownClusterEnd(bytes, dataStart) {
     if (!CLUSTER_CHILD_IDS.has(id.id)) return pos;
     const header = readEbmlHeader(bytes, pos);
     if (!header) return null;
-    if (header.unknown) throw new Error("크기를 알 수 없는 WebM 블록은 지원하지 않습니다.");
+    if (header.unknown) throw new Error(t("shared.mse.unknownBlockSize"));
     if (pos + header.headerLength + header.size > bytes.length) return null;
     pos += header.headerLength + header.size;
   }
@@ -305,7 +311,7 @@ function createWebmParser() {
       input.consume(end);
       return true;
     }
-    if (header.unknown) throw new Error("크기를 알 수 없는 WebM 요소는 지원하지 않습니다.");
+    if (header.unknown) throw new Error(t("shared.mse.unknownElementSize"));
     const end = header.headerLength + header.size;
     assertUnitSize(end);
     if (bytes.length < end) return false;
@@ -355,8 +361,8 @@ function readBoxHeader(bytes, pos) {
     if (pos + 16 > bytes.length) return null;
     return { type, headerLength: 16, size: readUint64(bytes, pos + 8) };
   }
-  if (size32 === 0) throw new Error("크기가 0인 MP4 박스는 실시간 녹화에서 지원하지 않습니다.");
-  if (size32 < 8) throw new Error("MP4 박스 크기가 올바르지 않습니다.");
+  if (size32 === 0) throw new Error(t("shared.mse.mp4ZeroBox"));
+  if (size32 < 8) throw new Error(t("shared.mse.mp4BoxSize"));
   return { type, headerLength: 8, size: size32 };
 }
 
@@ -391,7 +397,7 @@ function moovDefaults(bytes, start, end) {
 
 function fragmentTiming(bytes, start, end, defaults) {
   const traf = findBox(bytes, start, end, ["traf"]);
-  if (!traf) throw new Error("MP4 조각에 트랙 정보가 없습니다.");
+  if (!traf) throw new Error(t("shared.mse.mp4NoTrack"));
   let baseTime = null;
   let defaultDuration = defaults.defaultDuration;
   let totalDuration = 0;
@@ -420,7 +426,7 @@ function fragmentTiming(bytes, start, end, defaults) {
       }
     }
   });
-  if (baseTime === null) throw new Error("MP4 조각에 시작 시각(tfdt)이 없습니다.");
+  if (baseTime === null) throw new Error(t("shared.mse.mp4NoTfdt"));
   const startTime = baseTime / defaults.timescale;
   return { start: startTime, end: startTime + totalDuration / defaults.timescale };
 }
@@ -446,7 +452,7 @@ function createMp4Parser() {
       ftyp = null;
       pendingMoof = null;
     } else if (header.type === "moof") {
-      if (!defaults) throw new Error("MP4 초기화 정보(moov)보다 조각이 먼저 들어왔습니다.");
+      if (!defaults) throw new Error(t("shared.mse.mp4FragmentBeforeInit"));
       pendingMoof = { box, timing: fragmentTiming(box, header.headerLength, box.length, defaults) };
     } else if (header.type === "mdat" && pendingMoof) {
       units.push({ type: "media", bytes: concat([pendingMoof.box, box]), ...pendingMoof.timing });
@@ -477,7 +483,7 @@ function createMp4Parser() {
 function createTrackParser(container) {
   if (container === "webm") return createWebmParser();
   if (container === "mp4") return createMp4Parser();
-  throw new Error("녹화할 수 없는 미디어 형식입니다. WebM 또는 MP4 스트림만 지원합니다.");
+  throw new Error(t("shared.mse.unsupportedFormat"));
 }
 
 /** Returns whether an append begins at a top-level element where a fresh parser can safely restart. */
@@ -565,7 +571,7 @@ function formatTime(seconds) {
 /** Describes uncovered ranges in a short Korean list. */
 function describeGaps(gaps, limit = 3) {
   const shown = gaps.slice(0, limit).map(([start, end]) => `${formatTime(start)}~${formatTime(end)}`);
-  return gaps.length > limit ? `${shown.join(", ")} 외 ${gaps.length - limit}곳` : shown.join(", ");
+  return gaps.length > limit ? t("shared.mse.gapsMore", { list: shown.join(", "), count: gaps.length - limit }) : shown.join(", ");
 }
 
 export { containerOf, kindOf, initKinds, initKey, createTrackParser, startsUnit, coverage, chooseGroup, orderUnits, formatTime, describeGaps };

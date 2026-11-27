@@ -23,6 +23,7 @@ async function checkTarget(label, extensionPath, origin) {
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const extensionId = new URL(worker.url()).host;
+    await worker.evaluate(() => chrome.storage.local.set({ 'settings:language': 'ko' }));
     const missing = await worker.evaluate(async () => {
       const manifest = chrome.runtime.getManifest();
       const paths = [
@@ -43,6 +44,11 @@ async function checkTarget(label, extensionPath, origin) {
     panel.on('pageerror', error => errors.push(`panel: ${error.message}`));
     await panel.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
     await panel.waitForFunction(() => document.getElementById('phase')?.textContent === '대기 중');
+    // Choosing English in the panel picker re-renders the idle panel live.
+    await panel.selectOption('#languageSelect', 'en');
+    await panel.waitForFunction(() => document.getElementById('phase')?.textContent === 'Idle' && document.documentElement.lang === 'en');
+    await panel.selectOption('#languageSelect', 'ko');
+    await panel.waitForFunction(() => document.getElementById('phase')?.textContent === '대기 중');
     const popup = await context.newPage();
     popup.on('pageerror', error => errors.push(`popup: ${error.message}`));
     await popup.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
@@ -61,7 +67,7 @@ async function checkTarget(label, extensionPath, origin) {
     }, origin);
     if (!scanned) throw new Error(`${label}: the content script did not report the page video.`);
     if (errors.length) throw new Error(`${label}: ${errors.join('; ')}`);
-    console.log(`${label}: worker, popup, side panel, and content script load (${extensionId}).`);
+    console.log(`${label}: worker, popup, side panel (ko/en switch), and content script load (${extensionId}).`);
   } finally {
     await context?.close();
     if (!resolve(profile).startsWith(resolve(tmpdir()) + '\\')) throw new Error(`Unsafe cleanup path: ${profile}`);

@@ -7,6 +7,7 @@ import { updateWorkLog } from '../ui/work-log.js';
 import { CAPTURE_MAX_RECONNECTS, CAPTURE_MAX_RESUMES, CAPTURE_RECONNECT_TIMEOUT_MS } from './constants.js';
 import { endCaptureConnection, waitForCapturePort, armCapture, disarmCapture } from './port.js';
 import { createCaptureRecorder } from './recorder.js';
+import { t } from '../../shared/i18n/index.js';
 
 function recordUntilDone(port, recorder) {
   return new Promise((resolve, reject) => {
@@ -31,7 +32,7 @@ function recordUntilDone(port, recorder) {
     };
     const onAbort = () => finish(new DOMException('Download canceled', 'AbortError'));
     const onDisconnect = () => finish(Object.assign(
-      new Error('녹화 중 페이지와의 연결이 끊어졌습니다. 녹화가 끝날 때까지 탭을 닫거나 다른 페이지로 이동하지 마세요.'),
+      new Error(t('capture.error.disconnected')),
       { reconnectable: true }
     ));
     const onMessage = message => {
@@ -53,7 +54,7 @@ function recordUntilDone(port, recorder) {
       if (message?.type === 'fast-stalled') {
         send({ type: 'ack' });
         $('captureRealtime').classList.remove('visible');
-        updateWorkLog('재생 녹화', '빠른 녹화가 멈춰 일반 재생 녹화로 전환했습니다. 영상이 끝까지 재생되어야 저장됩니다.', 'capture-mode');
+        updateWorkLog(t('capture.phase.recording'), t('capture.mode.fastStalled'), 'capture-mode');
         return;
       }
       chain = chain.then(() => recorder.handle(message)).then(() => { if (!settled) send({ type: 'ack' }); }).catch(error => finish(error));
@@ -66,7 +67,7 @@ function recordUntilDone(port, recorder) {
         await recorder.flush();
         const evaluation = recorder.evaluate({ streamEnded: reason !== 'complete' });
         if (!evaluation.kinds.length) {
-          if (reason === 'manual') finish(new Error('녹화된 데이터가 없습니다. 페이지에서 영상이나 오디오를 재생했는지 확인하세요.'));
+          if (reason === 'manual') finish(new Error(t('capture.error.noData')));
           return;
         }
         const gaps = evaluation.kinds.flatMap(item => item.coverage.gaps).sort((left, right) => left[0] - right[0]);
@@ -80,11 +81,11 @@ function recordUntilDone(port, recorder) {
         if (reason === 'fast-done' && resumeAttempts < CAPTURE_MAX_RESUMES) {
           resumeAttempts++;
           send({ type: 'resume', from: gaps.length ? Math.max(0, gaps[0][0] - 1) : 0 });
-          notice = `빠진 구간을 다시 받는 중입니다 (${resumeAttempts}/${CAPTURE_MAX_RESUMES}): ${MseCapture.describeGaps(gaps)}`;
+          notice = t('capture.notice.resuming', { attempt: resumeAttempts, max: CAPTURE_MAX_RESUMES, gaps: MseCapture.describeGaps(gaps) });
           recorder.report(evaluation, latestState, notice);
           return;
         }
-        notice = `재생이 끝났지만 녹화되지 않은 구간이 있습니다: ${MseCapture.describeGaps(gaps)} · 해당 위치를 다시 재생하거나 '지금까지 저장'을 누르세요.`;
+        notice = t('capture.notice.gaps', { gaps: MseCapture.describeGaps(gaps) });
         recorder.report(evaluation, latestState, notice);
       } catch (error) {
         finish(error);
@@ -109,7 +110,7 @@ function recordUntilDone(port, recorder) {
       finish: () => conclude('manual'),
       realtime: () => {
         send({ type: 'mode', mode: 'realtime' });
-        updateWorkLog('재생 녹화', '일반 재생 녹화로 전환했습니다. 영상이 끝까지 재생되어야 저장됩니다.', 'capture-mode');
+        updateWorkLog(t('capture.phase.recording'), t('capture.mode.realtime'), 'capture-mode');
       }
     };
     $('finishCapture').classList.add('visible');
@@ -121,17 +122,17 @@ function recordUntilDone(port, recorder) {
 async function captureMse(storage) {
   const expectedDuration = Number(state.job.expectedDuration) || 0;
   const token = crypto.randomUUID();
-  progress('녹화 준비', 2, '페이지를 새로고침해 영상을 처음부터 녹화할 준비를 합니다.');
+  progress(t('capture.phase.preparing'), 2, t('capture.prepare.reload'));
   const waiter = waitForCapturePort(token);
   try { await armCapture(token); }
   catch (error) {
     waiter.cancel();
     throw error;
   }
-  progress('녹화 준비', 4, '새로고침한 페이지에서 플레이어가 시작되기를 기다리고 있습니다.');
+  progress(t('capture.phase.preparing'), 4, t('capture.prepare.waiting'));
   try {
     let port = await waiter.promise;
-    updateWorkLog('재생 녹화', '빠른 녹화: 영상을 재생하지 않고 다음 구간을 미리 받아 옵니다. 탭을 닫지 마세요.', 'capture-guide');
+    updateWorkLog(t('capture.phase.recording'), t('capture.guide.fast'), 'capture-guide');
     for (let attempt = 0; ; attempt++) {
       const recorder = createCaptureRecorder(storage, expectedDuration);
       try {
@@ -144,7 +145,7 @@ async function captureMse(storage) {
         endCaptureConnection();
         if (!error?.reconnectable || attempt >= CAPTURE_MAX_RECONNECTS) throw error;
         // The site reloaded itself (TikTok does this on first visits); the page stays armed, so start over.
-        updateWorkLog('재생 녹화', `페이지가 다시 로드되어 녹화를 처음부터 다시 시작합니다 (${attempt + 1}/${CAPTURE_MAX_RECONNECTS}).`, 'capture-reconnect');
+        updateWorkLog(t('capture.phase.recording'), t('capture.reconnect', { attempt: attempt + 1, max: CAPTURE_MAX_RECONNECTS }), 'capture-reconnect');
         port = await waitForCapturePort(token, CAPTURE_RECONNECT_TIMEOUT_MS).promise;
       }
     }
@@ -155,13 +156,13 @@ async function captureMse(storage) {
 
 /** Runs a capture job; `allocateStorage` creates the OPFS directory that the runner removes afterwards. */
 async function runCaptureJob(allocateStorage) {
-  progress('임시 저장소 준비', 1, '녹화 데이터를 메모리가 아닌 브라우저 임시 디스크에 저장합니다.');
+  progress(t('capture.phase.storage'), 1, t('capture.storage'));
   const temporaryStorage = await allocateStorage();
   const captured = await captureMse(temporaryStorage);
   await mergeAndSave(captured.input, temporaryStorage, { audioOnly: captured.input.every(item => item.kind === 'audio') });
   if (captured.gaps.length) {
-    updateWorkLog('완료', `일부 구간이 녹화되지 않은 채 저장했습니다: ${MseCapture.describeGaps(captured.gaps)}`, 'capture-gaps');
-    $('detail').textContent += ` · 누락 구간 ${MseCapture.describeGaps(captured.gaps)}`;
+    updateWorkLog(t('capture.phase.done'), t('capture.done.gaps', { gaps: MseCapture.describeGaps(captured.gaps) }), 'capture-gaps');
+    $('detail').textContent += t('capture.done.gapsSuffix', { gaps: MseCapture.describeGaps(captured.gaps) });
   }
 }
 

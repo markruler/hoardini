@@ -1,6 +1,7 @@
 /* Arming the page for capture, waiting for its MEDIA_MSE_CAPTURE port, and disarming it afterwards. */
 import { $, state } from '../state.js';
 import { CAPTURE_ARM_KEY, CAPTURE_CONNECT_TIMEOUT_MS, CAPTURE_PORT_NAME } from './constants.js';
+import { t } from '../../shared/i18n/index.js';
 
 function endCaptureConnection() {
   const connection = state.captureConnection;
@@ -18,7 +19,7 @@ function waitForCapturePort(token, timeoutMs = CAPTURE_CONNECT_TIMEOUT_MS) {
   const promise = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup();
-      reject(new Error('새로고침한 페이지에서 녹화를 시작하지 못했습니다. 페이지에서 영상이 재생되는지 확인한 뒤 다시 시도하세요.'));
+      reject(new Error(t('capture.port.timeout')));
     }, timeoutMs);
     const onAbort = () => {
       cleanup();
@@ -56,7 +57,7 @@ async function armCapture(token) {
     });
     await chrome.tabs.reload(state.panelTabId);
   } catch (error) {
-    throw new Error(`녹화할 페이지를 준비하지 못했습니다: ${error.message || error}`, { cause: error });
+    throw new Error(t('capture.port.armFailed', { error: error.message || error }), { cause: error });
   }
 }
 

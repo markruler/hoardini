@@ -1,4 +1,5 @@
 /* Runtime message router for the popup, side panel, content scripts, and reel controller. */
+import { t } from "../shared/i18n/index.js";
 import { saveImage } from "./downloads.js";
 import { enqueueJob, reelJob } from "./jobs.js";
 import {
@@ -12,9 +13,9 @@ function registerMessages() {
     if (message?.type === "ENQUEUE_DOWNLOAD" && Number.isInteger(message.tabId)) {
       let url;
       try { url = new URL(message.job?.url); }
-      catch { sendResponse({ ok: false, error: "다운로드 주소가 올바르지 않습니다." }); return; }
+      catch { sendResponse({ ok: false, error: t("background.queue.invalidUrl") }); return; }
       if (!Number.isInteger(message.windowId) || !/^https?:$/.test(url.protocol) || !["direct", "stream", "capture"].includes(message.job?.kind)) {
-        sendResponse({ ok: false, error: "지원하지 않는 다운로드 작업입니다." });
+        sendResponse({ ok: false, error: t("background.queue.unsupportedJob") });
         return;
       }
       enqueueJob(message.windowId, message.tabId, message.job)
@@ -31,7 +32,7 @@ function registerMessages() {
     if (message?.type === "REEL_SAVE") {
       const tab = sender.tab;
       if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) {
-        sendResponse({ ok: false, error: "저장할 탭을 찾을 수 없습니다." });
+        sendResponse({ ok: false, error: t("background.reel.noTab") });
         return;
       }
       // Call open() synchronously while the click's user gesture is still valid; enqueue afterwards.
@@ -65,7 +66,7 @@ function registerMessages() {
     if (message?.type === "OPEN_IMAGE_GALLERY") {
       const pageUrl = String(message.pageUrl || "");
       if (!Number.isInteger(message.tabId) || !Number.isInteger(message.windowId) || !/^https?:\/\//i.test(pageUrl)) {
-        sendResponse({ ok: false, error: "이 페이지에서는 이미지를 찾을 수 없습니다." });
+        sendResponse({ ok: false, error: t("background.gallery.unsupportedPage") });
         return;
       }
       const request = { tabId: message.tabId, title: String(message.title || "").slice(0, 200), pageUrl, requestedAt: Date.now() };

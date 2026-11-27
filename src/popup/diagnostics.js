@@ -1,48 +1,65 @@
 /* Recent-job diagnostic summary and the copyable report. */
+import { t } from "../shared/i18n/index.js";
 import { state, $ } from "./state.js";
 
 function formatDiagnosticBytes(bytes) {
-  return Number.isFinite(bytes) ? `${(bytes / 1048576).toFixed(1)} MB` : "알 수 없음";
+  return Number.isFinite(bytes) ? `${(bytes / 1048576).toFixed(1)} MB` : t("popup.report.unknown");
 }
 
 function diagnosticReport() {
-  if (!state.diagnostic) return "";
-  const stale = state.diagnostic.status === "running" && Date.now() - state.diagnostic.updatedAt > 12000;
-  const status = stale ? "비정상 종료 추정" : ({ running: "진행 중", failed: "실패" }[state.diagnostic.status] || state.diagnostic.status);
-  const memory = state.diagnostic.memory
-    ? `${formatDiagnosticBytes(state.diagnostic.memory.usedBytes)} 사용 / ${formatDiagnosticBytes(state.diagnostic.memory.totalBytes)} 할당 / ${formatDiagnosticBytes(state.diagnostic.memory.limitBytes)} 한도`
-    : "확인 불가";
+  const diagnostic = state.diagnostic;
+  if (!diagnostic) return "";
+  const unknown = t("popup.report.unknown");
+  const none = t("popup.report.none");
+  const stale = diagnostic.status === "running" && Date.now() - diagnostic.updatedAt > 12000;
+  const statusKeys = { running: "popup.report.statusRunning", failed: "popup.report.statusFailed" };
+  let status = statusKeys[diagnostic.status] ? t(statusKeys[diagnostic.status]) : diagnostic.status;
+  if (stale) status = t("popup.report.statusStale");
+  const memory = diagnostic.memory
+    ? t("popup.report.memory", {
+      used: formatDiagnosticBytes(diagnostic.memory.usedBytes),
+      total: formatDiagnosticBytes(diagnostic.memory.totalBytes),
+      limit: formatDiagnosticBytes(diagnostic.memory.limitBytes),
+    })
+    : t("popup.report.unavailable");
   return [
-    "Hoardini 진단 보고서",
-    `버전: ${state.diagnostic.version || "알 수 없음"}`,
-    `상태: ${status}`,
-    `단계: ${state.diagnostic.phase || "알 수 없음"}`,
-    `상세: ${state.diagnostic.detail || "없음"}`,
-    `시작: ${state.diagnostic.startedAt ? new Date(state.diagnostic.startedAt).toISOString() : "알 수 없음"}`,
-    `마지막 기록: ${state.diagnostic.updatedAt ? new Date(state.diagnostic.updatedAt).toISOString() : "알 수 없음"}`,
-    `미디어: ${state.diagnostic.job?.kind || "알 수 없음"} / ${state.diagnostic.job?.format || "알 수 없음"} / ${state.diagnostic.job?.host || "알 수 없음"}`,
-    `메모리: ${memory}`,
-    `오류: ${state.diagnostic.error?.name || "없음"}: ${state.diagnostic.error?.message || "없음"}`,
-    state.diagnostic.error?.stack ? `스택:\n${state.diagnostic.error.stack}` : "스택: 없음",
-    `브라우저: ${state.diagnostic.userAgent || navigator.userAgent}`
+    t("popup.report.title"),
+    t("popup.report.version", { value: diagnostic.version || unknown }),
+    t("popup.report.status", { value: status }),
+    t("popup.report.phase", { value: diagnostic.phase || unknown }),
+    t("popup.report.detail", { value: diagnostic.detail || none }),
+    t("popup.report.started", { value: diagnostic.startedAt ? new Date(diagnostic.startedAt).toISOString() : unknown }),
+    t("popup.report.updated", { value: diagnostic.updatedAt ? new Date(diagnostic.updatedAt).toISOString() : unknown }),
+    t("popup.report.media", { kind: diagnostic.job?.kind || unknown, format: diagnostic.job?.format || unknown, host: diagnostic.job?.host || unknown }),
+    t("popup.report.memoryLine", { value: memory }),
+    t("popup.report.error", { name: diagnostic.error?.name || none, message: diagnostic.error?.message || none }),
+    diagnostic.error?.stack ? t("popup.report.stack", { value: diagnostic.error.stack }) : t("popup.report.noStack"),
+    t("popup.report.browser", { value: diagnostic.userAgent || navigator.userAgent }),
   ].join("\n");
 }
 
 function renderDiagnostic() {
-  const visible = state.diagnostic && ["running", "failed"].includes(state.diagnostic.status);
+  const diagnostic = state.diagnostic;
+  const visible = diagnostic && ["running", "failed"].includes(diagnostic.status);
   const panel = $("diagnosticPanel");
   panel.classList.toggle("visible", Boolean(visible));
   if (!visible) {
     panel.removeAttribute("open");
     return;
   }
-  const stale = state.diagnostic.status === "running" && Date.now() - state.diagnostic.updatedAt > 12000;
-  $("diagnosticState").textContent = state.diagnostic.status === "failed" ? "실패" : stale ? "비정상 종료" : "진행 중";
-  $("diagnosticSummary").textContent = state.diagnostic.status === "failed"
-    ? `최근 작업이 ‘${state.diagnostic.phase || "알 수 없는 단계"}’에서 실패했습니다. 아래 버튼으로 오류 내용을 복사할 수 있습니다.`
-    : stale
-      ? `이전 작업이 ‘${state.diagnostic.phase || "알 수 없는 단계"}’에서 비정상 종료된 것으로 보입니다.`
-      : `현재 ‘${state.diagnostic.phase || "작업 준비"}’ 단계의 진단 정보를 기록하고 있습니다.`;
+  const stale = diagnostic.status === "running" && Date.now() - diagnostic.updatedAt > 12000;
+  const failed = diagnostic.status === "failed";
+  let stateKey = "popup.diagnostic.stateRunning";
+  if (failed) stateKey = "popup.diagnostic.stateFailed";
+  else if (stale) stateKey = "popup.diagnostic.stateStale";
+  $("diagnosticState").textContent = t(stateKey);
+  if (failed) {
+    $("diagnosticSummary").textContent = t("popup.diagnostic.summaryFailed", { phase: diagnostic.phase || t("popup.diagnostic.unknownPhase") });
+  } else if (stale) {
+    $("diagnosticSummary").textContent = t("popup.diagnostic.summaryStale", { phase: diagnostic.phase || t("popup.diagnostic.unknownPhase") });
+  } else {
+    $("diagnosticSummary").textContent = t("popup.diagnostic.summaryRunning", { phase: diagnostic.phase || t("popup.diagnostic.preparingPhase") });
+  }
 }
 
 export { diagnosticReport, renderDiagnostic };

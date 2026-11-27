@@ -1,5 +1,6 @@
 /* Page-context fetches through the content script's MEDIA_PAGE_FETCH port (page cookies and cache). */
 import { SAFE_LIMIT_BYTES, state } from '../state.js';
+import { t } from '../../shared/i18n/index.js';
 
 let pagePort = null;
 let pagePortFailed = false;
@@ -39,7 +40,7 @@ function connectPagePort() {
           pending.size += bytes.length;
           if (state.sizeLimitEnabled && pending.size > SAFE_LIMIT_BYTES) {
             port.postMessage({ type: 'CANCEL', id: pending.id });
-            finishPageFetch(null, new Error('미디어 크기가 1GB 안전 제한을 초과합니다. 사이드 패널에서 제한을 해제한 뒤 다시 시도할 수 있습니다.'));
+            finishPageFetch(null, new Error(t('panel.errors.sizeLimit')));
             return;
           }
           pending.chunks.push(bytes);

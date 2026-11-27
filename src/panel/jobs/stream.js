@@ -6,6 +6,7 @@ import { SAFE_LIMIT_BYTES, state, throwIfCanceled } from '../state.js';
 import { progress } from '../ui/progress.js';
 import { getTracks, decryptHlsSegment } from './hls.js';
 import { mergeAndSave } from './merge.js';
+import { t } from '../../shared/i18n/index.js';
 
 async function downloadTrack(track, trackKey, label, completed, total, stats, storage, fileName) {
   const urls = track.init ? [track.init, ...track.segments] : track.segments;
@@ -21,22 +22,22 @@ async function downloadTrack(track, trackKey, label, completed, total, stats, st
       let bytes = await decryptHlsSegment(encrypted, keys[i], keyCache);
       if (track.stripPackedAudioMetadata) {
         const info = StreamParser.mediaInfo(bytes, 'aac');
-        if (info.container !== 'aac') throw new Error('HLS 오디오 세그먼트 형식이 중간에 변경되었습니다.');
+        if (info.container !== 'aac') throw new Error(t('panel.errors.hlsAudioFormatChanged'));
         bytes = bytes.subarray(info.payloadOffset);
       }
       size += bytes.length;
       if (state.sizeLimitEnabled && stats.downloadedBytes + bytes.length > SAFE_LIMIT_BYTES) {
-        throw new Error('미디어 크기가 1GB 안전 제한을 초과합니다. 사이드 패널에서 제한을 해제한 뒤 다시 시도할 수 있습니다.');
+        throw new Error(t('panel.errors.sizeLimit'));
       }
       try { await writable.write(bytes); }
       catch (error) {
-        if (error?.name === 'QuotaExceededError') throw new Error('브라우저의 임시 디스크 저장 공간이 부족합니다.', { cause: error });
+        if (error?.name === 'QuotaExceededError') throw new Error(t('panel.errors.diskFull'), { cause: error });
         throw error;
       }
       const detail = segmentDownloadDetail(stats, trackKey, label, i + 1, urls.length, bytes.length, !(track.init && i === 0));
       encrypted = null;
       bytes = null;
-      progress('세그먼트 다운로드', 5 + (completed + i + 1) / total * 65, detail);
+      progress(t('panel.phase.segments'), 5 + (completed + i + 1) / total * 65, detail);
     }
     await writable.close();
   } catch (error) {
@@ -48,12 +49,12 @@ async function downloadTrack(track, trackKey, label, completed, total, stats, st
 
 /** Runs an HLS/DASH job; `allocateStorage` creates the OPFS directory that the runner removes afterwards. */
 async function runStreamJob(allocateStorage) {
-  progress('재생목록 확인', 2, '세그먼트 목록을 확인하고 있습니다.');
+  progress(t('panel.phase.playlist'), 2, t('panel.phase.playlistDetail'));
   const tracks = await getTracks();
   const selectedVariant = tracks.video?.selectedVariant;
   if (selectedVariant?.height) {
     const label = `${selectedVariant.height}p${selectedVariant.frameRate ? Math.round(selectedVariant.frameRate) : ''}`;
-    progress('재생목록 확인', 3, `${label} 최고 화질 스트림을 선택했습니다.`, 'selected-quality');
+    progress(t('panel.phase.playlist'), 3, t('panel.phase.selectedQuality', { label }), 'selected-quality');
   }
   const selected = Object.entries(tracks).filter(([, track]) => track);
   const total = selected.reduce((sum, [, track]) => sum + track.segments.length + (track.init ? 1 : 0), 0);
@@ -66,7 +67,7 @@ async function runStreamJob(allocateStorage) {
     }])),
     samples: [{ at: performance.now(), bytes: 0 }]
   };
-  progress('임시 저장소 준비', 4, '세그먼트를 메모리가 아닌 브라우저 임시 디스크에 저장합니다.');
+  progress(t('panel.phase.storage'), 4, t('panel.phase.storageSegments'));
   const temporaryStorage = await allocateStorage();
   const input = [];
   let done = 0;
@@ -74,7 +75,7 @@ async function runStreamJob(allocateStorage) {
     const [kind, track] = selected[index];
     throwIfCanceled();
     const fileName = `input${index}.${track.container}`;
-    const downloaded = await downloadTrack(track, kind, kind === 'audio' ? '오디오' : '동영상', done, total, downloadStats,
+    const downloaded = await downloadTrack(track, kind, kind === 'audio' ? t('panel.track.audio') : t('panel.track.video'), done, total, downloadStats,
       temporaryStorage, fileName);
     done += track.segments.length + (track.init ? 1 : 0);
     input.push({ kind, track, file: downloaded.file, fileName });

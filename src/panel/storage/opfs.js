@@ -1,9 +1,10 @@
 /* Per-job OPFS directories for large staging data; stale directories with the same prefix are removed first. */
 import { state } from '../state.js';
+import { t } from '../../shared/i18n/index.js';
 
 /** Creates a unique OPFS job directory after removing stale directories that share `prefix`. */
 async function createTemporaryStorage(prefix = `media-catcher-${state.panelTabId}-`) {
-  if (!navigator.storage?.getDirectory) throw new Error('이 Chrome에서는 대용량 임시 디스크 저장소를 사용할 수 없습니다.');
+  if (!navigator.storage?.getDirectory) throw new Error(t('panel.errors.noOpfs'));
   const root = await navigator.storage.getDirectory();
   for await (const [name] of root.entries()) {
     if (name.startsWith(prefix)) await root.removeEntry(name, { recursive: true }).catch(() => {});
@@ -19,7 +20,7 @@ async function removeTemporaryStorage(storage) {
 }
 
 function storageWriteError(error) {
-  if (error?.name === 'QuotaExceededError') return new Error('브라우저의 임시 디스크 저장 공간이 부족합니다.', { cause: error });
+  if (error?.name === 'QuotaExceededError') return new Error(t('panel.errors.diskFull'), { cause: error });
   return error;
 }
 

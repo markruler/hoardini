@@ -1,9 +1,13 @@
 /* Popup entry: loads the current tab's media list and wires the toolbar, filters, and diagnostics. */
+import "./i18n.js";
 import * as MediaUtils from "../shared/media-utils.js";
+import { applyTranslations, bindLanguagePicker } from "../shared/i18n/dom.js";
+import { t } from "../shared/i18n/index.js";
+import { loadLanguage, watchLanguage } from "../shared/i18n/settings.js";
 import { diagnosticReport, renderDiagnostic } from "./diagnostics.js";
 import { render } from "./list.js";
 import { sendPageMessage } from "./page.js";
-import { setupReelToggle } from "./reel-toggle.js";
+import { setupReelToggle, refreshReelToggle } from "./reel-toggle.js";
 import { state, DIAGNOSTIC_KEY, $ } from "./state.js";
 
 async function refresh() {
@@ -26,11 +30,28 @@ async function refresh() {
   render();
 }
 
+/** Applies the saved language and re-renders every translated part when it changes elsewhere. */
+async function setupLanguage() {
+  const setting = await loadLanguage();
+  applyTranslations();
+  const picker = bindLanguagePicker($("languageSelect"), setting);
+  watchLanguage(next => {
+    applyTranslations();
+    picker.render(next);
+    refreshReelToggle();
+    renderDiagnostic();
+    render();
+  });
+}
+
 async function init() {
+  await setupLanguage();
+  $("pageTitle").textContent = t("popup.page.checking");
+  $("pageDomain").textContent = t("popup.page.detecting");
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) {
-    $("pageTitle").textContent = "활성 탭이 없습니다";
-    $("pageDomain").textContent = "웹페이지를 열어 시작하세요";
+    $("pageTitle").textContent = t("popup.page.noTab");
+    $("pageDomain").textContent = t("popup.page.noTabHint");
     render();
     return;
   }
@@ -38,9 +59,9 @@ async function init() {
   state.windowId = tab.windowId;
   state.currentTabTitle = tab.title || "";
   state.currentTabUrl = tab.url || "";
-  $("pageTitle").textContent = tab.title || "제목 없는 페이지";
+  $("pageTitle").textContent = tab.title || t("popup.page.untitled");
   try { $("pageDomain").textContent = new URL(tab.url).hostname; }
-  catch { $("pageDomain").textContent = "이 페이지는 감지할 수 없습니다"; }
+  catch { $("pageDomain").textContent = t("popup.page.undetectable"); }
   await setupReelToggle();
   await refresh();
 }
@@ -66,19 +87,18 @@ $("clearButton").addEventListener("click", async () => {
 $("reloadButton").addEventListener("click", async () => {
   if (state.tabId === null) return;
   const button = $("reloadButton");
-  const originalText = button.textContent;
   button.disabled = true;
-  button.textContent = "읽는 중…";
+  button.textContent = t("popup.actions.reloading");
   $("status").textContent = "";
   try {
     await sendPageMessage({ type: "RESCAN_MEDIA" });
     await refresh();
-    $("status").textContent = "현재 페이지의 미디어를 다시 확인했습니다.";
+    $("status").textContent = t("popup.status.rescanned");
   } catch (error) {
-    $("status").textContent = `미디어를 다시 읽을 수 없습니다: ${error.message || error}`;
+    $("status").textContent = t("popup.status.rescanFailed", { error: error.message || error });
   } finally {
     button.disabled = false;
-    button.textContent = originalText;
+    button.textContent = t("popup.actions.reload");
   }
 });
 
@@ -89,14 +109,14 @@ $("selectAreaButton").addEventListener("click", async () => {
     await sendPageMessage({ type: "START_AREA_PICKER" });
     window.close();
   } catch (error) {
-    $("status").textContent = `이 페이지에서는 영역을 선택할 수 없습니다: ${error.message || error}`;
+    $("status").textContent = t("popup.status.areaFailed", { error: error.message || error });
   }
 });
 
 $("imagesButton").addEventListener("click", () => {
   if (state.tabId === null) return;
   if (!/^https?:\/\//i.test(state.currentTabUrl)) {
-    $("status").textContent = "이 페이지에서는 이미지를 찾을 수 없습니다.";
+    $("status").textContent = t("popup.status.noImages");
     return;
   }
   // Register with the background before open(): open() may close the popup or never settle.
@@ -104,9 +124,9 @@ $("imagesButton").addEventListener("click", () => {
   chrome.sidePanel.open({ windowId: state.windowId }).catch(() => {});
   registration.then(response => {
     $("status").textContent = response?.ok
-      ? "사이드 패널에서 이미지를 모으고 있습니다."
-      : `이미지 갤러리를 열 수 없습니다: ${response?.error || "알 수 없는 오류"}`;
-  }).catch(error => { $("status").textContent = `이미지 갤러리를 열 수 없습니다: ${error.message || error}`; });
+      ? t("popup.status.galleryOpening")
+      : t("popup.status.galleryFailed", { error: response?.error || t("popup.status.unknownError") });
+  }).catch(error => { $("status").textContent = t("popup.status.galleryFailed", { error: error.message || error }); });
 });
 
 $("clearSelectionButton").addEventListener("click", async () => {
@@ -120,9 +140,9 @@ $("copyDiagnosticButton").addEventListener("click", async () => {
   const button = $("copyDiagnosticButton");
   try {
     await navigator.clipboard.writeText(diagnosticReport());
-    button.textContent = "복사됨";
+    button.textContent = t("popup.diagnostic.copied");
   } catch (error) {
-    $("status").textContent = `진단 내용을 복사할 수 없습니다: ${error.message || error}`;
+    $("status").textContent = t("popup.status.copyDiagnosticFailed", { error: error.message || error });
   }
 });
 
@@ -137,4 +157,4 @@ chrome.runtime.onMessage.addListener(message => {
   if (message?.type === "MEDIA_SELECTION_UPDATED" && message.tabId === state.tabId) refresh();
 });
 
-init().catch(error => { $("status").textContent = `미디어를 불러올 수 없습니다: ${error.message || error}`; });
+init().catch(error => { $("status").textContent = t("popup.status.loadFailed", { error: error.message || error }); });

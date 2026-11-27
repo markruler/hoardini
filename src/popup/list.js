@@ -1,5 +1,6 @@
 /* Media list rendering: page scoping, stream grouping, filters, and the area selection. */
 import * as MediaUtils from "../shared/media-utils.js";
+import { t } from "../shared/i18n/index.js";
 import { createCard } from "./cards.js";
 import { state, $ } from "./state.js";
 
@@ -18,14 +19,11 @@ function render() {
   const visible = groupedItems.filter(item => matchesFilter(item, state.activeFilter));
   $("selectionBar").classList.toggle("visible", Boolean(state.selection));
   $("emptyState").classList.toggle("visible", visible.length === 0);
-  $("emptyState").querySelector("h3").textContent = state.selection && !scopedItems.length
-    ? "선택한 영역에서 미디어를 찾지 못했습니다"
-    : scopedItems.length ? "이 종류의 미디어가 없습니다" : "아직 미디어가 없습니다";
-  $("emptyState").querySelector("p").textContent = state.selection && !scopedItems.length
-    ? "영상을 먼저 재생한 뒤 더 넓은 상위 영역을 다시 선택해 보세요."
-    : scopedItems.length
-    ? "다른 종류를 선택해 감지된 미디어를 확인하세요."
-    : "이 페이지에서 동영상이나 오디오를 재생하면 감지된 파일이 여기에 표시됩니다.";
+  let empty = "none";
+  if (state.selection && !scopedItems.length) empty = "selection";
+  else if (scopedItems.length) empty = "filter";
+  $("emptyState").querySelector("h3").textContent = t(`popup.empty.${empty}Title`);
+  $("emptyState").querySelector("p").textContent = t(`popup.empty.${empty}Text`);
   $("mediaList").replaceChildren(...visible.map(createCard));
 }
 

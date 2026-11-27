@@ -4,7 +4,8 @@ import {
   SETTINGS_KEY, PLAYBACK_KEY, SITES,
   siteOf, pickActiveVideo, pickPhoto, formatTime, nextRate, previousRate, shortcutFor,
 } from "./model.js";
-import { element, buildOverlay } from "./overlay.js";
+import { t } from "../shared/i18n/index.js";
+import { element, buildOverlay, applyOverlayLanguage } from "./overlay.js";
 import { clippedRect, candidates } from "./page.js";
 import { savePhotoImage, saveVideo } from "./save.js";
 
@@ -183,7 +184,7 @@ function startController() {
     view.volume.value = String(active.muted ? 0 : active.volume);
     view.loop.classList.toggle("on", active.loop);
     view.pip.hidden = !document.pictureInPictureEnabled || active.disablePictureInPicture;
-    view.save.title = /^blob:/.test(active.currentSrc || active.src || "") ? "Hoardini 재생 녹화로 저장 (페이지 새로고침)" : "Hoardini로 저장";
+    view.save.title = t(/^blob:/.test(active.currentSrc || active.src || "") ? "reel.control.saveCaptureTitle" : "reel.control.saveTitle");
   }
 
   function tick() {
@@ -316,7 +317,14 @@ function startController() {
     scheduleRefresh();
   });
   requestAnimationFrame(tick);
-  return { refresh, runAction };
+  /** Re-applies the current language to the overlay after the language setting changes. */
+  function refreshLanguage() {
+    if (!ui) return;
+    applyOverlayLanguage(ui);
+    if (active && isOn()) render();
+  }
+
+  return { refresh, runAction, refreshLanguage };
 }
 
 export { startController };

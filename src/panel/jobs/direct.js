@@ -4,6 +4,7 @@ import { safeUrl } from '../net/safe-url.js';
 import { state, throwIfCanceled } from '../state.js';
 import { progress } from '../ui/progress.js';
 import { outputName, saveBlob } from './save.js';
+import { t } from '../../shared/i18n/index.js';
 
 async function readResponseBlob(response) {
   const contentType = String(response.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
@@ -25,14 +26,14 @@ async function readResponseBlob(response) {
       const now = performance.now();
       if (now - lastUpdate >= 100 || (totalBytes && receivedBytes >= totalBytes)) {
         const percent = totalBytes ? 10 + Math.min(1, receivedBytes / totalBytes) * 80 : 10;
-        progress('미디어 다운로드', percent, directDownloadDetail(receivedBytes, totalBytes));
+        progress(t('panel.phase.mediaDownload'), percent, directDownloadDetail(receivedBytes, totalBytes));
         lastUpdate = now;
       }
     }
   } finally {
     reader.releaseLock();
   }
-  if (!receivedBytes) throw new Error('다운로드한 미디어 파일이 비어 있습니다.');
+  if (!receivedBytes) throw new Error(t('panel.errors.directEmpty'));
   return new Blob(chunks, { type: contentType });
 }
 
@@ -46,7 +47,7 @@ async function downloadDirect() {
     if (referrer) {
       const regexFilter = `^${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
       const support = await chrome.declarativeNetRequest.isRegexSupported({ regex: regexFilter });
-      if (!support.isSupported) throw new Error(`다운로드 주소 규칙을 만들 수 없습니다: ${support.reason || '지원하지 않는 주소'}`);
+      if (!support.isSupported) throw new Error(t('panel.errors.ruleFailed', { reason: support.reason || t('panel.errors.unsupportedAddress') }));
       await chrome.declarativeNetRequest.updateSessionRules({
         removeRuleIds: [ruleId],
         addRules: [{
@@ -58,16 +59,16 @@ async function downloadDirect() {
       });
       ruleAdded = true;
     }
-    progress('미디어 다운로드', 10, '원본 페이지의 요청 정보로 파일을 받고 있습니다.');
+    progress(t('panel.phase.mediaDownload'), 10, t('panel.phase.directStart'));
     const response = await fetch(url, { credentials: 'include', redirect: 'follow', signal: state.abortController.signal });
-    if (!response.ok) throw new Error(`서버가 요청을 거부했습니다 (${response.status}): ${new URL(url).hostname}`);
+    if (!response.ok) throw new Error(t('panel.errors.serverRejected', { status: response.status, host: new URL(url).hostname }));
     const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
-      throw new Error('서버가 미디어 대신 HTML 문서를 반환했습니다. 원본 페이지를 새로고침한 뒤 다시 시도하세요.');
+      throw new Error(t('panel.errors.htmlInsteadOfMedia'));
     }
     const blob = await readResponseBlob(response);
     throwIfCanceled();
-    progress('미디어 다운로드', 90, `${(blob.size / 1048576).toFixed(1)}MB 파일을 받았습니다.`);
+    progress(t('panel.phase.mediaDownload'), 90, t('panel.phase.directReceived', { size: (blob.size / 1048576).toFixed(1) }));
     await saveBlob(blob, filename);
   } finally {
     if (ruleAdded) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});

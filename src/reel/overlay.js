@@ -1,4 +1,5 @@
 /* Shadow-DOM overlay for the reel controller: the control bar, the toast, and the photo save button. */
+import { t } from "../shared/i18n/index.js";
 
 const STYLE = `
   :host { all: initial; }
@@ -52,19 +53,19 @@ function buildOverlay(handlers) {
     node.addEventListener("click", event => { if (event.isTrusted) handlers.action(action); });
     return node;
   };
-  const play = button("▶", "재생/일시정지 (K)", "toggle");
+  const play = button("▶", "", "toggle");
   const time = element("span", { className: "time", textContent: "0:00 / 0:00" });
-  const seek = element("input", { type: "range", min: "0", max: "1000", step: "1", value: "0", className: "seek", title: "탐색" });
-  const rate = element("button", { type: "button", textContent: "1×", title: "배속 (클릭: 올리기, Shift+클릭: 내리기, [ ])" });
+  const seek = element("input", { type: "range", min: "0", max: "1000", step: "1", value: "0", className: "seek" });
+  const rate = element("button", { type: "button", textContent: "1×" });
   rate.addEventListener("click", event => { if (event.isTrusted) handlers.action(event.shiftKey ? "slower" : "faster"); });
-  const mute = button("🔊", "음소거 (M)", "mute");
-  const volume = element("input", { type: "range", min: "0", max: "1", step: "0.05", value: "1", className: "volume", title: "볼륨" });
-  const frameBack = button("⏮", "이전 프레임 (,)", "frameBack");
-  const frameForward = button("⏭", "다음 프레임 (.)", "frameForward");
-  const loop = button("🔁", "반복 (L)", "loop");
-  const pip = button("⧉", "PiP (P)", "pip");
-  const save = button("⬇ 저장", "Hoardini로 저장", "save", "save");
-  const close = button("×", "이 페이지에서 숨기기", "dismiss");
+  const mute = button("🔊", "", "mute");
+  const volume = element("input", { type: "range", min: "0", max: "1", step: "0.05", value: "1", className: "volume" });
+  const frameBack = button("⏮", "", "frameBack");
+  const frameForward = button("⏭", "", "frameForward");
+  const loop = button("🔁", "", "loop");
+  const pip = button("⧉", "", "pip");
+  const save = button("", "", "save", "save");
+  const close = button("×", "", "dismiss");
   seek.addEventListener("input", event => { if (event.isTrusted) handlers.seek(Number(seek.value) / 1000); });
   seek.addEventListener("pointerdown", () => handlers.seeking(true));
   seek.addEventListener("pointerup", () => handlers.seeking(false));
@@ -82,13 +83,38 @@ function buildOverlay(handlers) {
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "touchstart", "touchend", "wheel"]) {
     toast.addEventListener(type, event => event.stopPropagation());
   }
-  const photoSave = element("button", { type: "button", className: "photo-save", textContent: "⬇ 저장", title: "이 사진을 원본 해상도로 저장" });
+  const photoSave = element("button", { type: "button", className: "photo-save" });
   photoSave.addEventListener("click", event => { if (event.isTrusted) handlers.photo(); });
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "touchstart", "touchend", "wheel"]) {
     photoSave.addEventListener(type, event => event.stopPropagation());
   }
   root.append(style, bar, toast, photoSave);
-  return { host, bar, toast, photoSave, play, time, seek, rate, mute, volume, loop, pip, save };
+  const ui = { host, bar, toast, photoSave, play, time, seek, rate, mute, volume, frameBack, frameForward, loop, pip, save, close };
+  applyOverlayLanguage(ui);
+  return ui;
 }
 
-export { element, buildOverlay };
+// Tooltip message key for each overlay control; the save button title also changes per video in render().
+const TITLE_KEYS = {
+  play: "reel.control.play",
+  seek: "reel.control.seek",
+  rate: "reel.control.rate",
+  mute: "reel.control.mute",
+  volume: "reel.control.volume",
+  frameBack: "reel.control.frameBack",
+  frameForward: "reel.control.frameForward",
+  loop: "reel.control.loop",
+  pip: "reel.control.pip",
+  save: "reel.control.saveTitle",
+  close: "reel.control.dismiss",
+  photoSave: "reel.photo.saveTitle",
+};
+
+/** Applies the current language to the overlay's button labels and tooltips. */
+function applyOverlayLanguage(ui) {
+  for (const [name, key] of Object.entries(TITLE_KEYS)) ui[name].title = t(key);
+  ui.save.textContent = t("reel.control.save");
+  ui.photoSave.textContent = t("reel.photo.save");
+}
+
+export { element, buildOverlay, applyOverlayLanguage };

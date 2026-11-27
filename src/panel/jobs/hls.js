@@ -4,6 +4,7 @@ import * as StreamParser from '../../shared/stream-parser.js';
 import { fetchResource } from '../net/fetch.js';
 import { safeUrl } from '../net/safe-url.js';
 import { state, throwIfCanceled } from '../state.js';
+import { t } from '../../shared/i18n/index.js';
 
 async function resolveHlsMedia(url) {
   let current = safeUrl(url);
@@ -21,7 +22,7 @@ async function resolveHlsMedia(url) {
     current = safeUrl(playlist.variant.url);
     audioUrl = playlist.variant.audio || audioUrl;
   }
-  throw new Error('HLS 재생목록이 너무 깊게 연결되어 있습니다.');
+  throw new Error(t('panel.errors.hlsTooDeep'));
 }
 
 async function inspectHlsMedia(playlist) {
@@ -66,7 +67,7 @@ async function hlsTracks(url) {
     try { resolved = await resolveHlsMedia(candidateUrl); break; }
     catch (error) { firstError ||= error; }
   }
-  if (!resolved) throw firstError || new Error('HLS 재생목록을 읽지 못했습니다.');
+  if (!resolved) throw firstError || new Error(t('panel.errors.hlsUnreadable'));
   let { url: current, playlist, audioUrl } = resolved;
   if (!audioUrl) {
     for (const related of state.job.relatedManifests || []) {
@@ -85,7 +86,7 @@ async function hlsTracks(url) {
   if (audioUrl && kinds.video) {
     const audio = await resolveHlsMedia(audioUrl);
     const audioKinds = await inspectHlsMedia(audio.playlist);
-    if (!audioKinds.audio) throw new Error('별도 오디오 재생목록에서 오디오 트랙을 찾지 못했습니다.');
+    if (!audioKinds.audio) throw new Error(t('panel.errors.hlsSeparateAudioMissing'));
     return { video: playlist, audio: audio.playlist };
   }
   const groupedCandidates = [{ url: current, playlist, kinds }];
@@ -109,23 +110,23 @@ async function hlsTracks(url) {
   if (kinds.audio && !kinds.video) {
     const video = await relatedHlsMedia(current, 'video');
     if (!video) {
-      throw new Error('선택한 HLS는 오디오 전용입니다. 같은 영상의 비디오 재생목록을 찾지 못했습니다. 원본 페이지를 재생한 뒤 미디어 목록을 새로고침하세요.');
+      throw new Error(t('panel.errors.hlsAudioOnly'));
     }
     return video.kinds.audio ? { video: video.playlist, audio: null } : { video: video.playlist, audio: playlist };
   }
   if (kinds.video && !kinds.audio) {
     const audio = await relatedHlsMedia(current, 'audio');
-    if (!audio) throw new Error('선택한 HLS에 오디오 트랙이 없으며 같은 영상의 오디오 재생목록을 찾지 못했습니다.');
+    if (!audio) throw new Error(t('panel.errors.hlsNoAudio'));
     return { video: playlist, audio: audio.playlist };
   }
-  throw new Error('HLS 세그먼트에서 영상 또는 오디오 트랙을 확인하지 못했습니다.');
+  throw new Error(t('panel.errors.hlsNoTracks'));
 }
 
 async function getTracks() {
   const manifest = safeUrl(state.job.url);
   if (state.job.format === 'HLS') return hlsTracks(manifest);
   if (state.job.format === 'DASH') return StreamParser.parseDash(await fetchResource(manifest, true, { fresh: true }), manifest);
-  throw new Error('지원하지 않는 재생목록 형식입니다.');
+  throw new Error(t('panel.errors.unsupportedPlaylist'));
 }
 
 async function decryptHlsSegment(bytes, keyInfo, keyCache) {
@@ -134,7 +135,7 @@ async function decryptHlsSegment(bytes, keyInfo, keyCache) {
   if (!key) {
     const raw = await fetchResource(keyInfo.url);
     throwIfCanceled();
-    if (raw.length !== 16) throw new Error('HLS AES-128 키 길이가 16바이트가 아닙니다.');
+    if (raw.length !== 16) throw new Error(t('panel.errors.hlsKeyLength'));
     key = await crypto.subtle.importKey('raw', raw, 'AES-CBC', false, ['decrypt']);
     keyCache.set(keyInfo.url, key);
   }
@@ -145,7 +146,7 @@ async function decryptHlsSegment(bytes, keyInfo, keyCache) {
     return new Uint8Array(plain);
   } catch (error) {
     throwIfCanceled();
-    throw new Error('HLS AES-128 세그먼트를 복호화하지 못했습니다. 키 또는 IV를 확인하세요.', { cause: error });
+    throw new Error(t('panel.errors.hlsDecryptFailed'), { cause: error });
   }
 }
 

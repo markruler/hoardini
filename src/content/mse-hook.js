@@ -70,7 +70,7 @@ function install() {
     pending.length = 0;
     pendingBytes = 0;
     stopCapture();
-    pending.push({ message: { type: "error", message: "녹화 데이터를 확장 프로그램에 전달하지 못해 대기 데이터가 너무 커졌습니다." }, transfer: [] });
+    pending.push({ message: { type: "error", code: "hookQueueOverflow" }, transfer: [] });
   }
 
   function sessionFor(mediaSource) {

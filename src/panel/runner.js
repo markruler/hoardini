@@ -12,12 +12,13 @@ import { createTemporaryStorage, removeTemporaryStorage } from './storage/opfs.j
 import { progress } from './ui/progress.js';
 import { showQueueNotice, refreshQueueNotice } from './ui/queue-view.js';
 import { clearWorkLog, updateWorkLog } from './ui/work-log.js';
+import { t } from '../shared/i18n/index.js';
 
 function cancel() {
   if (!state.active || !state.abortController || state.abortController.signal.aborted) return;
   state.abortController.abort();
   $('cancel').disabled = true;
-  progress('취소 중', 0, '진행 중인 요청과 변환 작업을 중단하고 있습니다.');
+  progress(t('panel.phase.canceling'), 0, t('panel.phase.cancelingDetail'));
   state.runningFFmpeg?.terminate();
   if (state.activeDownloadId !== null) chrome.downloads.cancel(state.activeDownloadId).catch(() => {});
 }
@@ -28,8 +29,8 @@ async function run() {
   gallery.setJobsActive(true);
   clearWorkLog();
   state.diagnosticStartedAt = Date.now();
-  state.diagnosticPhase = '작업 준비';
-  state.diagnosticDetail = '다운로드 작업을 시작하고 있습니다.';
+  state.diagnosticPhase = t('panel.phase.jobPreparing');
+  state.diagnosticDetail = t('panel.phase.jobPreparingDetail');
   updateWorkLog(state.diagnosticPhase, state.diagnosticDetail);
   state.abortController = new AbortController();
   $('cancel').disabled = false;
@@ -62,13 +63,13 @@ async function run() {
     if (state.abortController.signal.aborted) {
       outcome = 'canceled';
       $('error').textContent = '';
-      progress('취소됨', 0, '다운로드와 변환을 취소했습니다.');
+      progress(t('panel.phase.canceled'), 0, t('panel.phase.canceledDetail'));
     } else {
       outcome = 'failed';
       outcomeError = error;
       failureContext = { phase: state.diagnosticPhase, detail: state.diagnosticDetail };
       $('error').textContent = error?.message || String(error);
-      progress('처리 실패', 0, '오류 내용을 확인한 뒤 다시 시도할 수 있습니다.');
+      progress(t('panel.phase.failed'), 0, t('panel.phase.failedDetail'));
     }
     $('retry').classList.add('visible');
   } finally {
@@ -101,7 +102,7 @@ async function loadJob(quiet = false) {
     if (!next) {
       state.job = null;
       showQueueNotice([], null);
-      if (!quiet) progress('대기 중', 0, '팝업에서 미디어 항목의 다운로드 버튼을 누르세요.');
+      if (!quiet) progress(t('panel.phase.idle'), 0, t('panel.phase.idleDetail'));
       return;
     }
     state.job = next;
@@ -110,7 +111,7 @@ async function loadJob(quiet = false) {
     if (queue.length) await chrome.storage.session.set({ [key]: queue });
     else await chrome.storage.session.remove(key);
     showQueueNotice(queue, state.job);
-    $('title').textContent = state.job.title || '제목 없는 미디어';
+    $('title').textContent = state.job.title || t('panel.jobs.untitled');
     $('url').textContent = state.job.url;
     $('format').textContent = state.job.format;
     run();

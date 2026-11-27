@@ -1,5 +1,6 @@
 /* Persistent job diagnostics (diagnostic:last) without signed URLs or tokens. */
 import { state } from './state.js';
+import { t } from '../shared/i18n/index.js';
 
 const DIAGNOSTIC_KEY = 'diagnostic:last';
 let diagnosticWrites = Promise.resolve();
@@ -32,7 +33,7 @@ function serializeError(error) {
 
 function recordDiagnostic(status, error, context = null) {
   const record = {
-    version: chrome.runtime.getManifest?.().version || '알 수 없음',
+    version: chrome.runtime.getManifest?.().version || t('panel.errors.unknown'),
     status,
     phase: context?.phase || state.diagnosticPhase,
     detail: context?.detail || state.diagnosticDetail,

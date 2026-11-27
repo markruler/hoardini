@@ -95,7 +95,7 @@ function enqueueCaptureMessage(message) {
     if (relay.queuedBytes > MAX_CAPTURE_QUEUE_BYTES) {
       relay.queue.length = 0;
       relay.queuedBytes = 0;
-      relay.queue.push({ type: "error", message: "녹화 데이터가 사이드 패널로 전달되는 속도보다 빠르게 쌓였습니다. 배속을 낮춰 다시 시도하세요." });
+      relay.queue.push({ type: "error", code: "relayQueueOverflow" });
       try { mseChannel?.port1.postMessage({ type: "stop" }); } catch { /* The hook is gone. */ }
     }
   } else {

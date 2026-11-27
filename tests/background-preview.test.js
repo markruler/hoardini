@@ -5,8 +5,8 @@ import fs from 'node:fs';
 
 const backgroundScript = fs.readFileSync(new URL('../generated/background.js', import.meta.url), 'utf8');
 
-function setup() {
-  const stored = {};
+function setup({ uiLanguage = 'ko-KR', language } = {}) {
+  const stored = language ? { 'settings:language': language } : {};
   const sessionStored = {};
   const listeners = {};
   const chrome = {
@@ -22,6 +22,7 @@ function setup() {
         remove: async key => { delete sessionStored[key]; }
       }
     },
+    i18n: { getUILanguage: () => uiLanguage },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     sidePanel: { open: async options => { listeners.panelOpens = (listeners.panelOpens || 0) + 1; listeners.lastPanel = options; } },
     downloads: {
@@ -272,4 +273,20 @@ test('image save reports a server refusal and rejects non-image URLs', async () 
   const invalid = await new Promise(resolve => listeners.message({ type: 'IMAGE_SAVE', url: 'javascript:alert(1)', name: 'x' }, sender, resolve));
   assert.equal(invalid.ok, false);
   assert.match(invalid.error, /이미지 주소/);
+});
+
+test('background errors follow the saved language setting', async () => {
+  const { listeners } = setup({ uiLanguage: 'ko-KR', language: 'en' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const sender = { tab: { id: 43, title: 'Page' }, frameId: 0, url: 'https://www.instagram.com/p/x/' };
+  const invalid = await new Promise(resolve => listeners.message({ type: 'IMAGE_SAVE', url: 'javascript:alert(1)', name: 'x' }, sender, resolve));
+  assert.equal(invalid.error, 'This image URL cannot be saved.');
+});
+
+test('background errors follow an English browser when the setting is auto', async () => {
+  const { listeners } = setup({ uiLanguage: 'en-US' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const sender = { tab: { id: 44, windowId: 12, url: 'https://www.instagram.com/reel/x/' }, frameId: 0, url: 'https://www.instagram.com/reel/x/' };
+  const response = await new Promise(resolve => listeners.message({ type: 'REEL_SAVE', src: 'blob:https://www.instagram.com/3' }, sender, resolve));
+  assert.match(response.error, /No playback information found/);
 });

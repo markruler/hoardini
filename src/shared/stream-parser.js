@@ -1,4 +1,10 @@
 /* Playlist parsing is kept separate so it can be tested without the extension. */
+import { registerMessages, t } from "./i18n/index.js";
+import sharedMessages from "./i18n/messages/shared.js";
+
+// The parsers raise translated errors wherever they are bundled, so they carry their own messages.
+registerMessages(sharedMessages);
+
 function attributes(line) {
   const result = {};
   const text = line.slice(line.indexOf(":") + 1);
@@ -9,7 +15,7 @@ function attributes(line) {
 }
 
 function parseHls(text, baseUrl, options = {}) {
-  if (!text.trimStart().startsWith("#EXTM3U")) throw new Error("유효한 HLS 재생목록이 아닙니다.");
+  if (!text.trimStart().startsWith("#EXTM3U")) throw new Error(t("shared.hls.invalid"));
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const variants = [];
   const audioGroups = new Map();
@@ -58,28 +64,28 @@ function parseHls(text, baseUrl, options = {}) {
   for (const line of lines) {
     if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
       const value = line.slice(line.indexOf(":") + 1);
-      if (!/^\d+$/.test(value)) throw new Error("HLS 미디어 시퀀스 번호가 올바르지 않습니다.");
+      if (!/^\d+$/.test(value)) throw new Error(t("shared.hls.badSequence"));
       sequence = BigInt(value);
     }
     if (line.startsWith("#EXT-X-KEY:")) {
       const attrs = attributes(line);
       if (attrs.METHOD === "NONE") activeKey = null;
       else if (attrs.METHOD === "AES-128" && (!attrs.KEYFORMAT || attrs.KEYFORMAT === "identity")) {
-        if (!attrs.URI) throw new Error("HLS AES-128 키 주소가 없습니다.");
-        if (attrs.IV && !/^0x[0-9a-f]{1,32}$/i.test(attrs.IV)) throw new Error("HLS AES-128 IV 값이 올바르지 않습니다.");
+        if (!attrs.URI) throw new Error(t("shared.hls.keyMissing"));
+        if (attrs.IV && !/^0x[0-9a-f]{1,32}$/i.test(attrs.IV)) throw new Error(t("shared.hls.badIv"));
         activeKey = { url: new URL(attrs.URI, baseUrl).href, iv: attrs.IV ? attrs.IV.slice(2).padStart(32, "0").toLowerCase() : null };
       } else {
-        throw new Error(`HLS 암호화 방식 ${attrs.METHOD || "알 수 없음"} 또는 DRM 키 형식은 지원하지 않습니다.`);
+        throw new Error(t("shared.hls.unsupportedMethod", { method: attrs.METHOD || t("shared.hls.unknownMethod") }));
       }
     }
     if (line.startsWith("#EXT-X-BYTERANGE") || line.includes("BYTERANGE=")) {
-      throw new Error("바이트 범위 HLS 스트림은 아직 지원하지 않습니다.");
+      throw new Error(t("shared.hls.byteRange"));
     }
     if (line.startsWith("#EXT-X-MAP:")) {
       const uri = attributes(line).URI;
-      if (!uri) throw new Error("HLS 초기화 세그먼트 주소가 없습니다.");
+      if (!uri) throw new Error(t("shared.hls.initMissing"));
       init = new URL(uri, baseUrl).href;
-      if (activeKey && !activeKey.iv) throw new Error("암호화된 HLS 초기화 세그먼트에는 IV가 필요합니다.");
+      if (activeKey && !activeKey.iv) throw new Error(t("shared.hls.initNeedsIv"));
       initKey = activeKey ? { ...activeKey } : null;
     }
     if (!line.startsWith("#")) {
@@ -88,10 +94,10 @@ function parseHls(text, baseUrl, options = {}) {
       sequence++;
     }
   }
-  if (!segments.length) throw new Error("HLS 세그먼트를 찾지 못했습니다.");
+  if (!segments.length) throw new Error(t("shared.hls.noSegments"));
   const startsAtBeginning = lines.includes("#EXT-X-MEDIA-SEQUENCE:0") || !lines.some(line => line.startsWith("#EXT-X-MEDIA-SEQUENCE:"));
   if (!lines.includes("#EXT-X-ENDLIST") && !(options.allowMissingEndList && startsAtBeginning)) {
-    throw new Error("실시간 HLS 재생목록은 아직 지원하지 않습니다.");
+    throw new Error(t("shared.hls.live"));
   }
   const result = { kind: "media", init, segments, container: init ? "mp4" : "ts" };
   if (initKey || segmentKeys.some(Boolean)) {
@@ -210,7 +216,7 @@ function expand(template, representation, number, time) {
   return template.replace(/\$\$|\$(RepresentationID|Bandwidth|Number|Time)(%0(\d+)d)?\$/g, (token, key, _pad, width) => {
     if (token === "$$") return "$";
     const value = { RepresentationID: representation.getAttribute("id"), Bandwidth: representation.getAttribute("bandwidth"), Number: number, Time: time }[key];
-    if (value === undefined || value === null) throw new Error(`DASH 템플릿 값이 없습니다: ${key}`);
+    if (value === undefined || value === null) throw new Error(t("shared.dash.templateValueMissing", { key }));
     return width ? String(value).padStart(Number(width), "0") : String(value);
   });
 }
@@ -224,12 +230,12 @@ function dashTrack(mpd, period, adaptation, representation, manifestUrl) {
   if (list) {
     const initUrl = child(list, "Initialization")?.getAttribute("sourceURL");
     const segments = children(list, "SegmentURL").map(node => new URL(node.getAttribute("media"), base).href);
-    if (!segments.length || segments.length > maxDashSegments) throw new Error("DASH 세그먼트 수를 처리할 수 없습니다.");
+    if (!segments.length || segments.length > maxDashSegments) throw new Error(t("shared.dash.segmentCount"));
     return { init: initUrl ? new URL(initUrl, base).href : null, segments, container: mime.includes("webm") ? "webm" : "mp4" };
   }
-  if (!template) throw new Error("이 DASH 세그먼트 형식은 지원하지 않습니다.");
+  if (!template) throw new Error(t("shared.dash.unsupportedSegments"));
   const media = template.getAttribute("media");
-  if (!media) throw new Error("DASH 미디어 템플릿이 없습니다.");
+  if (!media) throw new Error(t("shared.dash.mediaTemplateMissing"));
   const start = Number(template.getAttribute("startNumber") || 1);
   const timescale = Number(template.getAttribute("timescale") || 1);
   const segmentDuration = Number(template.getAttribute("duration") || 0);
@@ -240,19 +246,19 @@ function dashTrack(mpd, period, adaptation, representation, manifestUrl) {
     for (const segment of children(timeline, "S")) {
       const duration = Number(segment.getAttribute("d"));
       const repeat = Number(segment.getAttribute("r") || 0);
-      if (!duration || repeat < 0) throw new Error("이 DASH 타임라인은 지원하지 않습니다.");
+      if (!duration || repeat < 0) throw new Error(t("shared.dash.unsupportedTimeline"));
       if (segment.hasAttribute("t")) time = Number(segment.getAttribute("t"));
-      if (entries.length + repeat + 1 > maxDashSegments) throw new Error("DASH 세그먼트 수를 처리할 수 없습니다.");
+      if (entries.length + repeat + 1 > maxDashSegments) throw new Error(t("shared.dash.segmentCount"));
       for (let i = 0; i <= repeat; i++) { entries.push({ number: start + entries.length, time }); time += duration; }
     }
   } else {
     const seconds = durationSeconds(period.getAttribute("duration") || mpd.getAttribute("mediaPresentationDuration"));
-    if (!seconds || !segmentDuration) throw new Error("DASH 세그먼트 수를 계산할 수 없습니다.");
+    if (!seconds || !segmentDuration) throw new Error(t("shared.dash.segmentCountUnknown"));
     const count = Math.ceil(seconds * timescale / segmentDuration);
-    if (count > maxDashSegments) throw new Error("DASH 세그먼트 수를 처리할 수 없습니다.");
+    if (count > maxDashSegments) throw new Error(t("shared.dash.segmentCount"));
     for (let i = 0; i < count; i++) entries.push({ number: start + i, time: i * segmentDuration });
   }
-  if (!entries.length) throw new Error("DASH 세그먼트 수를 처리할 수 없습니다.");
+  if (!entries.length) throw new Error(t("shared.dash.segmentCount"));
   const init = template.getAttribute("initialization");
   return {
     init: init ? new URL(expand(init, representation, start, 0), base).href : null,
@@ -263,15 +269,15 @@ function dashTrack(mpd, period, adaptation, representation, manifestUrl) {
 
 function parseDash(xml, manifestUrl, DOMParserClass = DOMParser) {
   const document = new DOMParserClass().parseFromString(xml, "application/xml");
-  if (document.querySelector("parsererror")) throw new Error("DASH 재생목록 XML을 읽을 수 없습니다.");
+  if (document.querySelector("parsererror")) throw new Error(t("shared.dash.xml"));
   const mpd = document.documentElement;
-  if (mpd.localName !== "MPD") throw new Error("유효한 DASH 재생목록이 아닙니다.");
-  if (mpd.getAttribute("type") === "dynamic") throw new Error("실시간 DASH 재생목록은 아직 지원하지 않습니다.");
+  if (mpd.localName !== "MPD") throw new Error(t("shared.dash.invalid"));
+  if (mpd.getAttribute("type") === "dynamic") throw new Error(t("shared.dash.live"));
   if (document.getElementsByTagNameNS("*", "ContentProtection").length || document.getElementsByTagName("ContentProtection").length) {
-    throw new Error("보호된 DASH 스트림은 지원하지 않습니다.");
+    throw new Error(t("shared.dash.protected"));
   }
   const period = child(mpd, "Period");
-  if (!period) throw new Error("DASH 재생 구간이 없습니다.");
+  if (!period) throw new Error(t("shared.dash.noPeriod"));
   const tracks = { video: null, audio: null };
   for (const adaptation of children(period, "AdaptationSet")) {
     const representations = children(adaptation, "Representation");
@@ -281,7 +287,7 @@ function parseDash(xml, manifestUrl, DOMParserClass = DOMParser) {
     representations.sort((a, b) => Number(b.getAttribute("bandwidth") || 0) - Number(a.getAttribute("bandwidth") || 0));
     if (!tracks[type]) tracks[type] = dashTrack(mpd, period, adaptation, representations[0], manifestUrl);
   }
-  if (!tracks.video && !tracks.audio) throw new Error("지원 가능한 DASH 비디오/오디오 트랙을 찾지 못했습니다.");
+  if (!tracks.video && !tracks.audio) throw new Error(t("shared.dash.noTracks"));
   return tracks;
 }
 

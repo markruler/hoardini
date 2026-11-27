@@ -85,6 +85,8 @@ try {
     args: [`--disable-extensions-except=${unpacked}`, `--load-extension=${unpacked}`]
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  // The checks match Korean UI text; pin the language so an English test browser does not switch it.
+  await worker.evaluate(() => chrome.storage.local.set({ 'settings:language': 'ko' }));
   const extensionId = new URL(worker.url()).host;
   const page = await context.newPage();
   await page.goto(`${pageOrigin}/gallery`);

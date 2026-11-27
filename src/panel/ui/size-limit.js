@@ -1,6 +1,7 @@
 /* The 1 GB safety-limit checkbox, persisted under settings:sizeLimitEnabled. */
 import { $, state } from '../state.js';
 import { updateWorkLog } from './work-log.js';
+import { t } from '../../shared/i18n/index.js';
 
 const SIZE_LIMIT_KEY = 'settings:sizeLimitEnabled';
 
@@ -22,9 +23,9 @@ function changeSizeLimitSetting() {
   updateSizeLimitUi();
   chrome.storage.local.set({ [SIZE_LIMIT_KEY]: state.sizeLimitEnabled }).catch(() => {});
   if (state.active) {
-    updateWorkLog('안전 설정', state.sizeLimitEnabled
-      ? '1GB 다운로드 안전 제한을 사용합니다.'
-      : '1GB 다운로드 안전 제한을 해제했습니다. 충분한 임시 디스크 공간이 필요합니다.', 'size-limit');
+    updateWorkLog(t('panel.phase.safety'), state.sizeLimitEnabled
+      ? t('panel.sizeLimit.logOn')
+      : t('panel.sizeLimit.logOff'), 'size-limit');
   }
 }
 

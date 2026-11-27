@@ -1,21 +1,22 @@
 /* Download actions: register a job with the background and open the side panel in the same click. */
 import * as MediaUtils from "../shared/media-utils.js";
+import { t } from "../shared/i18n/index.js";
 import { state, $ } from "./state.js";
 
 async function startDownloadJob(nextJob) {
   $("status").textContent = "";
   const registration = chrome.runtime.sendMessage({ type: "ENQUEUE_DOWNLOAD", tabId: state.tabId, windowId: state.windowId, job: nextJob });
   chrome.sidePanel.open({ windowId: state.windowId }).catch(() => {
-    $("status").textContent = "작업을 대기열에 추가했습니다. 열려 있는 사이드 패널에서 이어서 진행합니다.";
+    $("status").textContent = t("popup.job.queuedPanelOpen");
   });
   try {
     const response = await registration;
-    if (!response?.ok) throw new Error(response?.error || "백그라운드에서 작업을 등록하지 못했습니다.");
+    if (!response?.ok) throw new Error(response?.error || t("popup.job.registerFailed"));
     $("status").textContent = response.queued > 1
-      ? `다운로드 작업을 대기열에 추가했습니다. 현재 ${response.queued}개가 대기 중입니다.`
-      : "다운로드 작업을 Chrome 사이드 패널에 전달했습니다.";
+      ? t("popup.job.queued", { count: response.queued })
+      : t("popup.job.sent");
   } catch (error) {
-    $("status").textContent = `다운로드 작업을 시작할 수 없습니다: ${error.message || error}`;
+    $("status").textContent = t("popup.job.startFailed", { error: error.message || error });
   }
 }
 
@@ -54,7 +55,7 @@ async function record(item) {
     kind: "capture",
     url: item.url,
     title: state.currentTabTitle || item.title,
-    format: "녹화",
+    format: t("popup.job.captureFormat"),
     frameId: item.frameId,
     expectedDuration: item.duration,
     captureId: item.captureId

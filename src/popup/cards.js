@@ -1,9 +1,10 @@
 /* One media card: thumbnail, title, details, and the download action. */
+import { t } from "../shared/i18n/index.js";
 import { download, combine, record } from "./jobs.js";
 import { state } from "./state.js";
 
 function formatSize(bytes) {
-  if (!bytes) return "크기 알 수 없음";
+  if (!bytes) return t("popup.card.unknownSize");
   const unit = bytes >= 1024 * 1024 ? "MB" : "KB";
   const value = unit === "MB" ? bytes / 1048576 : bytes / 1024;
   return `${value.toFixed(1)} ${unit}`;
@@ -23,7 +24,27 @@ function displayTitle(item) {
     const path = decodeURIComponent(new URL(item.url).pathname.split("/").pop() || "");
     if (path && path.length > 2 && path.length < 90 && !/^[a-f0-9]{24,}$/i.test(path)) return path;
   } catch { /* fall back to page title */ }
-  return item.title || "제목 없는 미디어";
+  return item.title || t("popup.card.untitled");
+}
+
+function playbackLabel(item) {
+  if (item.primaryMedia) return t("popup.card.mainClip");
+  return item.playbackActive ? t("popup.card.playing") : "";
+}
+
+function qualityLabel(item) {
+  if (item.adaptiveMaster) return t("popup.card.bestQuality");
+  return item.height ? `${item.height}p` : "";
+}
+
+function sizeLabel(item) {
+  if (item.kind !== "stream") return formatSize(item.size);
+  return item.variantCount > 1 ? t("popup.card.autoCandidates", { count: item.variantCount }) : t("popup.card.merge");
+}
+
+function actionKey(item) {
+  if (item.kind === "capture") return "popup.card.captureAction";
+  return item.downloadable ? "popup.card.downloadAction" : "popup.card.mergeAction";
 }
 
 function createCard(item) {
@@ -50,25 +71,25 @@ function createCard(item) {
   meta.className = "media-meta";
   const tag = document.createElement("span");
   tag.className = "media-tag";
-  tag.textContent = item.kind === "capture" ? (item.audioOnly ? "오디오 녹화" : "재생 녹화") : item.format;
+  tag.textContent = item.kind === "capture" ? t(item.audioOnly ? "popup.card.audioCapture" : "popup.card.playbackCapture") : item.format;
   const details = document.createElement("span");
   details.textContent = item.kind === "capture" ? [
-    "실시간",
+    t("popup.card.realtime"),
     formatDuration(item.duration),
     item.height ? `${item.height}p` : "",
-    "처음부터 재생"
+    t("popup.card.fromStart")
   ].filter(Boolean).join(" · ") : [
-    item.primaryMedia ? "메인 클립" : item.playbackActive ? "현재 재생 중" : "",
+    playbackLabel(item),
     formatDuration(item.duration),
-    item.adaptiveMaster ? "최고 화질 자동 선택" : item.height ? `${item.height}p` : "",
-    item.kind === "stream" ? item.variantCount > 1 ? `자동 선택 · 후보 ${item.variantCount}개` : "합쳐 저장" : formatSize(item.size)
+    qualityLabel(item),
+    sizeLabel(item)
   ].filter(Boolean).join(" · ");
   meta.append(tag, details);
   body.append(title, meta);
   const button = document.createElement("button");
   button.className = "media-action";
   button.type = "button";
-  button.title = item.kind === "capture" ? "처음부터 재생하며 녹화" : item.downloadable ? "파일 다운로드" : "세그먼트를 합쳐 다운로드";
+  button.title = t(actionKey(item));
   button.setAttribute("aria-label", button.title);
   button.textContent = "↓";
   button.addEventListener("click", () => {

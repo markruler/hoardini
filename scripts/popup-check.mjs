@@ -36,7 +36,10 @@ try {
     let rescanAttempts = 0;
     window.__scannerInjections = 0;
     window.__queuedJobs = 0;
+    const localStored = {};
+    const localListeners = new Set();
     window.chrome = {
+      i18n: { getUILanguage: () => 'ko-KR' },
       tabs: {
         query: async () => [{ id: 1, windowId: 7, title, url: 'https://chzzk.naver.com/clips/main' }],
         sendMessage: async (_tabId, message) => {
@@ -46,12 +49,20 @@ try {
       },
       scripting: { executeScript: async () => { window.__scannerInjections++; } },
       storage: {
-        local: { get: async () => ({ 'media:1': mediaItems, 'diagnostic:last': {
+        onChanged: { addListener: listener => localListeners.add(listener) },
+        local: {
+          set: async value => {
+            const changes = Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { oldValue: localStored[key], newValue }]));
+            Object.assign(localStored, value);
+            localListeners.forEach(listener => listener(changes, 'local'));
+          },
+          get: async () => ({ ...localStored, 'media:1': mediaItems, 'diagnostic:last': {
           version: '1.18.0', status: 'running', phase: '파일 합치는 중', detail: '영상과 음성을 하나의 파일로 만들고 있습니다.',
           startedAt: Date.now() - 30000, updatedAt: Date.now() - 20000,
           job: { kind: 'stream', format: 'HLS', host: 'example.com' },
           memory: { usedBytes: 500000000, totalBytes: 600000000, limitBytes: 1000000000 }
-        } }) },
+        } })
+        },
         session: {
           get: async () => ({}),
           set: async value => { window.__queuedJobs += value['job:window:7']?.length || 0; },
@@ -160,7 +171,28 @@ try {
     return { right: row.getBoundingClientRect().right, viewport: innerWidth, height: row.getBoundingClientRect().height };
   });
   if (toolbar.right > toolbar.viewport || toolbar.height > 40) throw new Error(`Popup toolbar overflows with the image button: ${JSON.stringify(toolbar)}`);
+  await page.selectOption('#languageSelect', 'en');
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  const english = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+    topbarHeight: document.querySelector('.topbar').getBoundingClientRect().height,
+    pageCardHeight: document.querySelector('.page-card').getBoundingClientRect().height,
+    toolbarRight: document.querySelector('.heading-actions').getBoundingClientRect().right,
+    toolbarHeight: document.querySelector('.heading-actions').getBoundingClientRect().height,
+    captureMeta: document.querySelector('.media-card.capture .media-meta')?.textContent || '',
+    diagnosticState: document.getElementById('diagnosticState').textContent,
+    hangul: [...document.querySelectorAll('body *')].filter(node => !node.children.length && /[가-힣]/.test(node.textContent) &&
+      // The status line and the stored diagnostic phase were written before the switch, so they keep their language.
+      !['pageTitle', 'status'].includes(node.id) && !node.closest('.media-title, #languageSelect, #diagnosticSummary')).map(node => node.textContent.trim()).slice(0, 5)
+  }));
+  if (english.scrollWidth > english.viewport || english.topbarHeight > 62 || english.pageCardHeight > 50 ||
+      english.toolbarRight > english.viewport || english.toolbarHeight > 40 || !english.captureMeta.includes('Playback capture') ||
+      english.diagnosticState !== 'Crashed' || english.hangul.length) {
+    throw new Error(`English popup is wrong: ${JSON.stringify(english)}`);
+  }
   console.log('Long-title popup layout fits:', bounds);
+  console.log('English popup switches live and fits:', english);
   console.log('Diagnostic expands only on request:', expandedDiagnostic);
   console.log('Missing content script recovered:', recovery);
   console.log('Popup uses one media-list scrollbar:', scrolling);

@@ -1,4 +1,5 @@
 /* Side-panel download queue per window and job construction for the reel controller's save button. */
+import { t } from "../shared/i18n/index.js";
 import * as MediaUtils from "../shared/media-utils.js";
 import { enqueue } from "./serial.js";
 
@@ -22,7 +23,7 @@ function reelJob(message, sender) {
   const src = String(message.src || "");
   const title = String(message.title || sender.tab?.title || "media").slice(0, 200);
   const frameId = sender.frameId ?? 0;
-  if (!/^https?:\/\//i.test(pageUrl)) return { ok: false, error: "이 페이지에서는 저장할 수 없습니다." };
+  if (!/^https?:\/\//i.test(pageUrl)) return { ok: false, error: t("background.reel.unsupportedPage") };
   if (/^https?:\/\//i.test(src)) {
     const type = MediaUtils.inspect(src, "");
     if (type?.kind === "stream") {
@@ -33,9 +34,9 @@ function reelJob(message, sender) {
   }
   const capture = message.capture;
   if (src.startsWith("blob:") && capture?.captureId && Number(capture.duration) > 0) {
-    return { ok: true, job: { kind: "capture", url: pageUrl, title, format: "녹화", frameId, expectedDuration: Number(capture.duration), captureId: String(capture.captureId) } };
+    return { ok: true, job: { kind: "capture", url: pageUrl, title, format: t("background.reel.captureFormat"), frameId, expectedDuration: Number(capture.duration), captureId: String(capture.captureId) } };
   }
-  return { ok: false, error: "재생 정보를 찾지 못했습니다. 영상이 재생된 뒤 다시 눌러 주세요." };
+  return { ok: false, error: t("background.reel.noPlayback") };
 }
 
 export { enqueueJob, reelJob };

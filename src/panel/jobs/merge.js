@@ -5,6 +5,7 @@ import { state, throwIfCanceled } from '../state.js';
 import { progress } from '../ui/progress.js';
 import { updateWorkLog } from '../ui/work-log.js';
 import { outputName, saveBlob } from './save.js';
+import { t } from '../../shared/i18n/index.js';
 
 /**
  * Reads one top-level MP4 box by walking box headers only, so a trailing moov (plain MP4) is found without reading
@@ -29,17 +30,17 @@ async function readTopLevelBox(file, type, maxBytes = 64 * 1024 * 1024) {
 }
 
 async function validateOutputFile(file, outputFormat, { audioOnly = false } = {}) {
-  if (!file.size) throw new Error('완성된 파일이 비어 있습니다.');
+  if (!file.size) throw new Error(t('panel.errors.outputEmpty'));
   if (outputFormat !== 'mp4') return;
   const moov = await readTopLevelBox(file, 'moov');
-  if (!moov) throw new Error('완성된 파일에 트랙 정보(moov)가 없습니다.');
+  if (!moov) throw new Error(t('panel.errors.outputNoMoov'));
   const tracks = StreamParser.mediaTracks(moov, 'mp4');
   if (audioOnly) {
-    if (!tracks.audio) throw new Error('완성된 파일에 오디오 트랙이 없습니다.');
+    if (!tracks.audio) throw new Error(t('panel.errors.outputNoAudioTrack'));
     return;
   }
-  if (!tracks.video) throw new Error('완성된 파일에 영상 트랙이 없습니다. 오디오 전용 재생목록이 선택되었을 수 있습니다.');
-  if (!tracks.audio) throw new Error('선택한 재생목록에 오디오 트랙이 없습니다. 팝업에서 상위 HLS 재생목록이나 다른 화질 항목을 선택하세요.');
+  if (!tracks.video) throw new Error(t('panel.errors.outputNoVideoTrack'));
+  if (!tracks.audio) throw new Error(t('panel.errors.playlistNoAudio'));
 }
 
 /** Merges the recorded or downloaded tracks with FFmpeg and saves one file; audio-only input becomes .webm or .m4a. */
@@ -47,16 +48,16 @@ async function mergeAndSave(input, temporaryStorage, { audioOnly = false } = {})
   if (audioOnly && input.length === 1 && input[0].track.container === 'mp4') {
     // The ordered capture is already a valid fragmented MP4. The bundled FFmpeg WASM drops the last short Opus
     // packet when remuxing it, so save the captured bytes unchanged instead.
-    progress('파일 저장 준비', 90, '녹화한 오디오를 변환 없이 그대로 저장합니다.');
+    progress(t('panel.phase.saveReady'), 90, t('panel.phase.saveAudioAsIs'));
     await validateOutputFile(input[0].file, 'mp4', { audioOnly: true });
     await saveBlob(input[0].file, outputName('m4a'));
     return;
   }
-  progress('변환 엔진 준비', 72, '브라우저에서 FFmpeg를 로드하고 있습니다.');
+  progress(t('panel.phase.engine'), 72, t('panel.phase.engineDetail'));
   const ffmpeg = new FFmpeg();
   state.runningFFmpeg = ffmpeg;
   ffmpeg.on('progress', ({ progress: ratio }) => {
-    if (!state.abortController.signal.aborted && Number.isFinite(ratio)) progress('파일 합치는 중', 76 + Math.max(0, Math.min(1, ratio)) * 18, '영상과 음성을 하나의 파일로 만들고 있습니다.', 'merge-progress');
+    if (!state.abortController.signal.aborted && Number.isFinite(ratio)) progress(t('panel.phase.merging'), 76 + Math.max(0, Math.min(1, ratio)) * 18, t('panel.phase.mergingDetail'), 'merge-progress');
   });
   await ffmpeg.load({
     classWorkerURL: chrome.runtime.getURL('generated/ffmpeg-worker.js'),
@@ -69,7 +70,7 @@ async function mergeAndSave(input, temporaryStorage, { audioOnly = false } = {})
   const mounted = await ffmpeg.mount('WORKERFS', {
     blobs: input.map(item => ({ name: item.fileName, data: item.file }))
   }, '/input');
-  if (!mounted) throw new Error('대용량 미디어 파일을 변환 엔진에 연결하지 못했습니다.');
+  if (!mounted) throw new Error(t('panel.errors.mountFailed'));
   for (const item of input) {
     throwIfCanceled();
     args.push('-i', `/input/${item.fileName}`);
@@ -88,14 +89,14 @@ async function mergeAndSave(input, temporaryStorage, { audioOnly = false } = {})
     } else args.push('-c', 'copy');
   }
   args.push('-f', outputFormat, '/media-catcher-output');
-  progress('파일 합치는 중', 76, '영상과 음성을 하나의 파일로 만들고 있습니다.', 'merge-progress');
+  progress(t('panel.phase.merging'), 76, t('panel.phase.mergingDetail'), 'merge-progress');
   const outputFileName = `output.${outputFormat}`;
   const code = await ffmpeg.execToOpfs(args, temporaryStorage.name, outputFileName, -1, {
     signal: state.abortController.signal,
-    onProgress: size => updateWorkLog('파일 합치는 중',
-      `${(size / 1048576).toFixed(1)}MB 출력 중 · 임시 디스크에 바로 기록하고 있습니다.`, 'merge-output')
+    onProgress: size => updateWorkLog(t('panel.phase.merging'),
+      t('panel.phase.mergeOutput', { size: (size / 1048576).toFixed(1) }), 'merge-output')
   });
-  if (code !== 0) throw new Error('세그먼트를 합치지 못했습니다. 코덱 또는 세그먼트 형식이 지원되지 않을 수 있습니다.');
+  if (code !== 0) throw new Error(t('panel.errors.mergeFailed'));
   const outputHandle = await temporaryStorage.directory.getFileHandle(outputFileName);
   const outputBlob = await outputHandle.getFile();
   await validateOutputFile(outputBlob, outputFormat, { audioOnly });

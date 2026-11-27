@@ -1,4 +1,5 @@
 /* CHZZK clip discovery: reads the main clip's HLS URLs from the public clip card endpoints. */
+import { t } from "../shared/i18n/index.js";
 import { sendMessage } from "./runtime.js";
 
 function hlsUrlsIn(value, result = new Set()) {
@@ -19,9 +20,9 @@ async function discoverChzzkClip() {
   const detailResponse = await fetch(`https://api.chzzk.naver.com/service/v1/clips/${encodeURIComponent(clipId)}/detail`, {
     credentials: "include", cache: "no-cache"
   });
-  if (!detailResponse.ok) throw new Error(`CHZZK 클립 정보를 읽지 못했습니다 (HTTP ${detailResponse.status}).`);
+  if (!detailResponse.ok) throw new Error(t("content.chzzk.detailFailed", { status: detailResponse.status }));
   const detail = (await detailResponse.json())?.content;
-  if (!detail?.videoId) throw new Error("CHZZK 클립의 비디오 ID를 찾지 못했습니다.");
+  if (!detail?.videoId) throw new Error(t("content.chzzk.noVideoId"));
   const params = new URLSearchParams({
     userInteraction: "true",
     seedType: "PERSONAL",
@@ -42,11 +43,11 @@ async function discoverChzzkClip() {
   const cardResponse = await fetch(`https://creatorhub-api.naver.com/api/v7.0/clipviewer/card?${params}`, {
     credentials: "include", cache: "no-cache"
   });
-  if (!cardResponse.ok) throw new Error(`CHZZK 재생 정보를 읽지 못했습니다 (HTTP ${cardResponse.status}).`);
+  if (!cardResponse.ok) throw new Error(t("content.chzzk.cardFailed", { status: cardResponse.status }));
   const card = await cardResponse.json();
   const playback = card?.body?.card?.content?.vod?.playback;
   const urls = [...hlsUrlsIn(playback)];
-  if (!urls.length) throw new Error("CHZZK 메인 클립의 HLS 주소를 찾지 못했습니다.");
+  if (!urls.length) throw new Error(t("content.chzzk.noHls"));
   await sendMessage({
     type: "PAGE_MEDIA",
     items: urls.map(url => ({

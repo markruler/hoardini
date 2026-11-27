@@ -6,12 +6,25 @@ import { storageWriteError } from '../storage/opfs.js';
 import { progress } from '../ui/progress.js';
 import { updateWorkLog } from '../ui/work-log.js';
 import { CAPTURE_DURATION_TOLERANCE, CAPTURE_END_TOLERANCE, CAPTURE_END_TOLERANCE_ENDED } from './constants.js';
+import { t } from '../../shared/i18n/index.js';
+
+/** Builds the error for a page-side failure; the hook and relay send codes because they cannot read the language. */
+function pageError(message) {
+  if (['hookQueueOverflow', 'relayQueueOverflow'].includes(message.code)) return new Error(t(`content.errors.${message.code}`));
+  return new Error(String(message.message || t('capture.error.page')));
+}
 
 function base64ToBytes(value) {
   const binary = atob(String(value || ''));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
+}
+
+/** Returns the message key naming how a SourceBuffer was recorded (skipped, audio, or video). */
+function bufferLabelKey(buffer) {
+  if (buffer.ignored) return 'capture.buffer.skipped';
+  return buffer.kind === 'audio' ? 'capture.buffer.audio' : 'capture.buffer.video';
 }
 
 function createCaptureRecorder(storage, expectedDuration) {
@@ -25,7 +38,7 @@ function createCaptureRecorder(storage, expectedDuration) {
   function warn(key, message) {
     if (warnings.has(key)) return;
     warnings.add(key);
-    updateWorkLog('재생 녹화', message, `capture-warning-${warnings.size}`);
+    updateWorkLog(t('capture.phase.recording'), message, `capture-warning-${warnings.size}`);
   }
 
   async function trackFor(kind) {
@@ -44,7 +57,7 @@ function createCaptureRecorder(storage, expectedDuration) {
       const actual = MseCapture.initKinds(unit.bytes, buffer.container);
       const kind = actual.video ? 'video' : actual.audio ? 'audio' : buffer.kind;
       if (kind !== buffer.kind) {
-        warn(`kind-${buffer.id}`, `선언된 형식(${buffer.mimeType.slice(0, 60)})과 달리 실제 데이터는 ${kind === 'audio' ? '오디오' : '영상'}입니다. 실제 데이터를 기준으로 녹화합니다.`);
+        warn(`kind-${buffer.id}`, t(kind === 'audio' ? 'capture.warning.actualAudio' : 'capture.warning.actualVideo', { mimeType: buffer.mimeType.slice(0, 60) }));
         buffer.kind = kind;
       }
       buffer.initKey = MseCapture.initKey(unit.bytes, buffer.container);
@@ -52,7 +65,7 @@ function createCaptureRecorder(storage, expectedDuration) {
       return;
     }
     if (!buffer.initKey) {
-      warn('no-init', '초기화 정보보다 먼저 들어온 조각을 건너뛰었습니다.');
+      warn('no-init', t('capture.warning.noInit'));
       return;
     }
     const track = await trackFor(buffer.kind);
@@ -77,7 +90,7 @@ function createCaptureRecorder(storage, expectedDuration) {
       buffer.parser = MseCapture.createTrackParser(buffer.container);
       buffer.resyncing = true;
       buffer.parseErrors = (buffer.parseErrors || 0) + 1;
-      warn(`parse-${buffer.id}-${buffer.parseErrors}`, `${buffer.kind === 'audio' ? '오디오' : '영상'} 데이터 일부를 해석하지 못해 다음 조각부터 다시 읽습니다: ${error.message}`);
+      warn(`parse-${buffer.id}-${buffer.parseErrors}`, t(buffer.kind === 'audio' ? 'capture.warning.parseAudio' : 'capture.warning.parseVideo', { error: error.message }));
       return;
     }
     for (const unit of units) await storeUnit(buffer, unit);
@@ -89,7 +102,7 @@ function createCaptureRecorder(storage, expectedDuration) {
     buffer.ignored = !buffer.kind || !buffer.container;
     buffer.parser = buffer.ignored ? null : MseCapture.createTrackParser(buffer.container);
     buffer.resyncing = false;
-    if (buffer.ignored) warn(`mime-${mimeType}`, `지원하지 않는 재생 형식이라 건너뜁니다: ${String(mimeType).slice(0, 60)}`);
+    if (buffer.ignored) warn(`mime-${mimeType}`, t('capture.warning.unsupportedMime', { mimeType: String(mimeType).slice(0, 60) }));
   }
 
   function addBuffer(message) {
@@ -130,12 +143,12 @@ function createCaptureRecorder(storage, expectedDuration) {
       }
       stats.receivedBytes += bytes.length;
       if (state.sizeLimitEnabled && stats.receivedBytes > SAFE_LIMIT_BYTES) {
-        throw new Error('미디어 크기가 1GB 안전 제한을 초과합니다. 사이드 패널에서 제한을 해제한 뒤 다시 시도할 수 있습니다.');
+        throw new Error(t('capture.error.sizeLimit'));
       }
-      if (message.offset) warn('timestamp-offset', '페이지가 재생 시각 보정(timestampOffset)을 사용합니다. 저장된 파일의 시각이 어긋날 수 있습니다.');
+      if (message.offset) warn('timestamp-offset', t('capture.warning.timestampOffset'));
       await pushUnits(buffer, () => buffer.parser.push(bytes));
     } else if (message?.type === 'error') {
-      throw new Error(String(message.message || '녹화 중 페이지에서 오류가 발생했습니다.'));
+      throw pageError(message);
     }
   }
 
@@ -178,18 +191,18 @@ function createCaptureRecorder(storage, expectedDuration) {
     const covered = evaluation.kinds.length ? Math.min(...evaluation.kinds.map(item => item.coverage.covered)) : 0;
     const ratio = evaluation.kinds.length ? Math.min(...evaluation.kinds.map(item => item.coverage.ratio)) : 0;
     const fast = state?.mode === 'fast';
-    const total = evaluation.target ? MseCapture.formatTime(evaluation.target) : '길이 확인 중';
-    const parts = [fast ? `빠른 녹화 · 확보 ${MseCapture.formatTime(covered)} / ${total}` : `녹화 ${MseCapture.formatTime(covered)} / ${total}`];
-    if (state && !fast) parts.push(`재생 위치 ${MseCapture.formatTime(state.currentTime)}`);
+    const total = evaluation.target ? MseCapture.formatTime(evaluation.target) : t('capture.progress.durationPending');
+    const parts = [t(fast ? 'capture.progress.fast' : 'capture.progress.realtime', { covered: MseCapture.formatTime(covered), total })];
+    if (state && !fast) parts.push(t('capture.progress.position', { time: MseCapture.formatTime(state.currentTime) }));
     if (notice) parts.push(notice);
-    else if (!fast && state?.paused && !state.ended) parts.push('일시정지됨 · 페이지에서 재생 버튼을 눌러 주세요');
-    progress('재생 녹화', 5 + ratio * 80, parts.join(' · '), 'capture-progress');
+    else if (!fast && state?.paused && !state.ended) parts.push(t('capture.progress.paused'));
+    progress(t('capture.phase.recording'), 5 + ratio * 80, parts.join(' · '), 'capture-progress');
     const now = performance.now();
     stats.samples.push({ at: now, bytes: stats.receivedBytes });
     while (stats.samples.length > 2 && stats.samples[1].at < now - 10000) stats.samples.shift();
     const baseline = stats.samples[0];
     const speed = Math.max(0, (stats.receivedBytes - baseline.bytes) / Math.max(0.1, (now - baseline.at) / 1000));
-    updateWorkLog('재생 녹화', `받음 ${formatTransferBytes(stats.receivedBytes)} · ${formatTransferBytes(speed)}/s`, 'capture-bytes');
+    updateWorkLog(t('capture.phase.recording'), t('capture.progress.bytes', { received: formatTransferBytes(stats.receivedBytes), speed: formatTransferBytes(speed) }), 'capture-bytes');
   }
 
   async function writeOrderedTrack(item, index) {
@@ -214,13 +227,13 @@ function createCaptureRecorder(storage, expectedDuration) {
   }
 
   async function assemble(evaluation) {
-    const summary = [...buffers.values()].map(buffer => `${buffer.mimeType.slice(0, 50)} → ${buffer.ignored ? '건너뜀' : buffer.kind === 'audio' ? '오디오' : '영상'}`);
-    updateWorkLog('녹화 정리', `녹화한 버퍼 ${summary.length}개: ${summary.join(' / ')}`, 'capture-buffers');
+    const summary = [...buffers.values()].map(buffer => `${buffer.mimeType.slice(0, 50)} → ${t(bufferLabelKey(buffer))}`);
+    updateWorkLog(t('capture.phase.assembling'), t('capture.buffer.summary', { count: summary.length, list: summary.join(' / ') }), 'capture-buffers');
     for (const track of tracks.values()) await track.writable.close();
     const ordered = [...evaluation.kinds].sort((left, right) => (left.kind === 'video' ? 0 : 1) - (right.kind === 'video' ? 0 : 1));
     const input = [];
     for (const [index, item] of ordered.entries()) {
-      progress('녹화 정리', 86 + index, `${item.kind === 'audio' ? '오디오' : '영상'} 조각을 시간 순서대로 정리하고 있습니다.`);
+      progress(t('capture.phase.assembling'), 86 + index, t(item.kind === 'audio' ? 'capture.assemble.audio' : 'capture.assemble.video'));
       input.push(await writeOrderedTrack(item, index));
     }
     for (const track of tracks.values()) await storage.directory.removeEntry(track.fileName).catch(() => {});

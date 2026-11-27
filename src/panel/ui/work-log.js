@@ -1,12 +1,13 @@
 /* Bounded work log: one row per stable key, at most 50 rows, copyable as text. */
 import { $ } from '../state.js';
+import { currentLocale, t } from '../../shared/i18n/index.js';
 
 function updateWorkLog(phase, detail, logKey = phase) {
   const log = $('workLog');
   let row = [...log.children].find(item => item.dataset.logKey === logKey);
   if (row) {
     row.querySelector('.work-log-detail').textContent = detail;
-    row.querySelector('.work-log-time').textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+    row.querySelector('.work-log-time').textContent = new Date().toLocaleTimeString(currentLocale(), { hour12: false });
   } else {
     row = document.createElement('div');
     row.className = 'work-log-row';
@@ -14,7 +15,7 @@ function updateWorkLog(phase, detail, logKey = phase) {
     row.dataset.logKey = logKey;
     const time = document.createElement('span');
     time.className = 'work-log-time';
-    time.textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+    time.textContent = new Date().toLocaleTimeString(currentLocale(), { hour12: false });
     const message = document.createElement('span');
     message.className = 'work-log-message';
     const name = document.createElement('strong');
@@ -45,10 +46,10 @@ async function copyWorkLog() {
   const button = $('copyLog');
   try {
     await navigator.clipboard.writeText(lines.join('\n'));
-    button.textContent = '복사됨';
-    setTimeout(() => { button.textContent = '로그 복사'; }, 1200);
+    button.textContent = t('panel.copy.copied');
+    setTimeout(() => { button.textContent = t('panel.workLog.copy'); }, 1200);
   } catch (error) {
-    $('error').textContent = `작업 로그를 복사할 수 없습니다: ${error.message || error}`;
+    $('error').textContent = t('panel.workLog.copyFailed', { error: error.message || error });
   }
 }
 

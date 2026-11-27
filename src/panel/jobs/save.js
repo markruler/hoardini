@@ -2,6 +2,7 @@
 import { formatElapsedTime } from '../format.js';
 import { state, throwIfCanceled } from '../state.js';
 import { progress } from '../ui/progress.js';
+import { t } from '../../shared/i18n/index.js';
 
 function outputName(format) {
   const title = String(state.job.title || 'media').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'media';
@@ -39,18 +40,14 @@ async function awaitDownload(id, signal) {
   });
 }
 
+const KNOWN_DOWNLOAD_ERRORS = [
+  'SERVER_FORBIDDEN', 'SERVER_UNAUTHORIZED', 'SERVER_UNREACHABLE', 'NETWORK_TIMEOUT',
+  'NETWORK_DISCONNECTED', 'FILE_ACCESS_DENIED', 'FILE_NO_SPACE', 'USER_CANCELED',
+];
+
 function downloadErrorMessage(code) {
-  const messages = {
-    SERVER_FORBIDDEN: '서버가 다운로드 요청을 거부했습니다 (403). 원본 페이지를 새로고침한 뒤 다시 시도하세요.',
-    SERVER_UNAUTHORIZED: '서버 인증 정보가 만료되어 다운로드가 거부되었습니다.',
-    SERVER_UNREACHABLE: '미디어 서버에 연결할 수 없습니다.',
-    NETWORK_TIMEOUT: '미디어 서버 응답 시간이 초과되었습니다.',
-    NETWORK_DISCONNECTED: '네트워크 연결이 끊어져 다운로드가 중단되었습니다.',
-    FILE_ACCESS_DENIED: '다운로드 폴더에 파일을 저장할 권한이 없습니다.',
-    FILE_NO_SPACE: '다운로드 폴더의 저장 공간이 부족합니다.',
-    USER_CANCELED: 'Chrome에서 다운로드가 취소되었습니다.'
-  };
-  return messages[code] || `Chrome 다운로드가 중단되었습니다${code ? ` (${code})` : ''}.`;
+  if (KNOWN_DOWNLOAD_ERRORS.includes(code)) return t(`panel.download.${code}`);
+  return code ? t('panel.download.interruptedCode', { code }) : t('panel.download.interrupted');
 }
 
 const DOWNLOAD_FOLDER = 'Hoardini';
@@ -58,7 +55,7 @@ const DOWNLOAD_FOLDER = 'Hoardini';
 /** Saves a finished job file under the Hoardini folder of the download directory, like gallery and photo saves. */
 async function saveBlob(blob, filename) {
   throwIfCanceled();
-  progress('파일 저장', 96, 'Chrome 다운로드를 시작하고 있습니다.');
+  progress(t('panel.phase.saving'), 96, t('panel.phase.savingStart'));
   const blobUrl = URL.createObjectURL(blob);
   const target = `${DOWNLOAD_FOLDER}/${String(filename).replace(/^[\\/]+/, '')}`;
   try {
@@ -66,9 +63,12 @@ async function saveBlob(blob, filename) {
     state.activeDownloadId = id;
     if (state.abortController.signal.aborted) await chrome.downloads.cancel(id).catch(() => {});
     throwIfCanceled();
-    progress('파일 저장', 98, '다운로드가 완료될 때까지 기다리는 중입니다.');
+    progress(t('panel.phase.saving'), 98, t('panel.phase.savingWait'));
     await awaitDownload(id, state.abortController.signal);
-    progress('완료', 100, `다운로드 폴더의 ${DOWNLOAD_FOLDER} 폴더에 저장했습니다. · 총 소요시간 ${formatElapsedTime(Date.now() - state.diagnosticStartedAt)}`);
+    progress(t('panel.phase.done'), 100, t('panel.phase.doneDetail', {
+      folder: DOWNLOAD_FOLDER,
+      elapsed: formatElapsedTime(Date.now() - state.diagnosticStartedAt),
+    }));
   } finally { URL.revokeObjectURL(blobUrl); }
 }
 

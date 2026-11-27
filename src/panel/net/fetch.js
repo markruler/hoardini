@@ -3,6 +3,7 @@ import { state, throwIfCanceled } from '../state.js';
 import { setRefererRule, clearRefererRule } from './referer.js';
 import { fetchFromPage } from './page-fetch.js';
 import { safeUrl } from './safe-url.js';
+import { t } from '../../shared/i18n/index.js';
 
 const streamRequestDomains = new Set();
 
@@ -17,7 +18,7 @@ async function ensureStreamRequestHeaders(url) {
 async function fetchFromExtension(address, asText, cache = 'default') {
   await ensureStreamRequestHeaders(address);
   const response = await fetch(address, { credentials: 'include', cache, redirect: 'follow', signal: state.abortController?.signal });
-  if (!response.ok) throw new Error(`서버가 요청을 거부했습니다 (${response.status}): ${new URL(address).hostname}`);
+  if (!response.ok) throw new Error(t('panel.errors.serverRejected', { status: response.status, host: new URL(address).hostname }));
   return asText ? response.text() : new Uint8Array(await response.arrayBuffer());
 }
 

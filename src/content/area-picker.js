@@ -1,4 +1,5 @@
 /* Area picker overlay: the user clicks a page region and its media is reported as the selection. */
+import { t } from "../shared/i18n/index.js";
 import { onStop, sendMessage, absoluteUrl } from "./runtime.js";
 import { stateFor, sendPreview } from "./preview.js";
 
@@ -29,7 +30,7 @@ function startPicker() {
   const box = document.createElement("div");
   box.style.cssText = "display:none;position:fixed;border:3px solid #9b7cff;background:#8b6cff24;box-sizing:border-box;border-radius:5px;box-shadow:0 0 0 1px #fff8,0 6px 24px #0008";
   const tip = document.createElement("div");
-  tip.textContent = "비디오 영역을 클릭한 뒤 확장 팝업을 다시 여세요 · Esc 취소";
+  tip.textContent = t("content.picker.tip");
   tip.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:10px 14px;border-radius:9px;background:#17131fee;color:#fff;font:600 13px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px #0008;white-space:nowrap";
   shadow.append(box, tip);
   document.documentElement.append(host);

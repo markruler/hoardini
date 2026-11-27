@@ -1,6 +1,9 @@
 /* Per-site toggle for the short-form video controller. */
 import { SETTINGS_KEY, siteOf } from "../reel/model.js";
+import { t } from "../shared/i18n/index.js";
 import { state, $ } from "./state.js";
+
+let renderToggle = () => {};
 
 /** Shows the per-site short-form controller toggle on supported pages. */
 async function setupReelToggle() {
@@ -10,9 +13,10 @@ async function setupReelToggle() {
   if (!site) return;
   const key = SETTINGS_KEY;
   const render = enabled => {
-    toggle.textContent = enabled ? "컨트롤러 켜짐" : "컨트롤러 꺼짐";
+    toggle.textContent = t(enabled ? "popup.reel.on" : "popup.reel.off");
     toggle.setAttribute("aria-pressed", String(enabled));
   };
+  renderToggle = () => render(toggle.getAttribute("aria-pressed") === "true");
   const saved = (await chrome.storage.local.get(key))[key] || {};
   render(saved[site] !== false);
   toggle.addEventListener("click", async () => {
@@ -23,4 +27,9 @@ async function setupReelToggle() {
   });
 }
 
-export { setupReelToggle };
+/** Re-renders the toggle label after a language change. */
+function refreshReelToggle() {
+  renderToggle();
+}
+
+export { setupReelToggle, refreshReelToggle };

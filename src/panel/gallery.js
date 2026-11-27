@@ -2,6 +2,7 @@
 import * as MediaUtils from '../shared/media-utils.js';
 import * as ImageScan from '../shared/image-scan.js';
 import { createZipWriter } from '../shared/zip-writer.js';
+import { t } from '../shared/i18n/index.js';
 
 const GALLERY_RULE_BASE = 3000000;
 const GALLERY_CONCURRENCY = 4;
@@ -13,8 +14,12 @@ function formatBytes(bytes) {
   return `${Math.max(0, bytes / 1024).toFixed(1)}KB`;
 }
 
+function typeLabel(type) {
+  return type === 'other' ? t('gallery.filter.other') : type.toUpperCase();
+}
+
 function describeError(error) {
-  if (error?.name === 'QuotaExceededError') return '브라우저의 임시 디스크 저장 공간이 부족합니다.';
+  if (error?.name === 'QuotaExceededError') return t('panel.errors.diskFull');
   return error?.message || String(error);
 }
 
@@ -49,7 +54,7 @@ export function createGallery(deps) {
     galleryBadge.textContent = state.items.length ? String(state.items.length) : '';
     galleryBadge.classList.toggle('visible', Boolean(state.items.length) && currentView() !== 'gallery');
     const jobsBadge = $('jobsBadge');
-    jobsBadge.textContent = '진행 중';
+    jobsBadge.textContent = t('gallery.badge.running');
     jobsBadge.classList.toggle('visible', state.jobsActive && currentView() !== 'jobs');
   }
 
@@ -74,8 +79,8 @@ export function createGallery(deps) {
   function updateCounts() {
     const visible = visibleItems().length;
     const selected = selectedItems().length;
-    $('galleryCount').textContent = state.items.length ? `${visible}개 표시 · 전체 ${state.items.length}개` : '';
-    $('gallerySelection').textContent = state.items.length ? `${selected}개 선택` : '';
+    $('galleryCount').textContent = state.items.length ? t('gallery.count.summary', { visible, total: state.items.length }) : '';
+    $('gallerySelection').textContent = state.items.length ? t('gallery.count.selected', { count: selected }) : '';
     $('galleryEmpty').classList.toggle('visible', !visible);
     $('gallerySave').disabled = !selected || Boolean(state.busy);
     $('galleryZip').disabled = !selected || Boolean(state.busy);
@@ -90,13 +95,13 @@ export function createGallery(deps) {
 
   function updateMeta(item) {
     const [size, type] = item.meta.children;
-    size.textContent = item.width && item.height ? `${item.width}×${item.height}` : '크기 확인 중';
-    type.textContent = item.type === 'other' ? '기타' : item.type.toUpperCase();
+    size.textContent = item.width && item.height ? `${item.width}×${item.height}` : t('gallery.item.sizePending');
+    type.textContent = typeLabel(item.type);
   }
 
   function markResult(item, error) {
     item.card?.classList.toggle('failed', Boolean(error));
-    if (item.card) item.card.title = error ? `저장 실패: ${describeError(error)}\n${item.label}` : item.label;
+    if (item.card) item.card.title = error ? t('gallery.item.saveFailed', { error: describeError(error), label: item.label }) : item.label;
   }
 
   function toggleSelection(item, selected) {
@@ -173,7 +178,7 @@ export function createGallery(deps) {
         refreshVisibility();
       });
       const text = document.createElement('span');
-      text.textContent = `${type === 'other' ? '기타' : type.toUpperCase()} ${count}`;
+      text.textContent = `${typeLabel(type)} ${count}`;
       label.append(input, text);
       return label;
     });
@@ -196,7 +201,7 @@ export function createGallery(deps) {
     if (!state.request || state.scanning || state.busy) return;
     state.scanning = true;
     updateCounts();
-    setStatus('페이지에서 이미지를 찾고 있습니다…');
+    setStatus(t('gallery.status.scanning'));
     try {
       const target = { tabId: state.request.tabId, allFrames: true };
       await chrome.scripting.executeScript({ target, files: ['generated/image-scan.js'] });
@@ -221,12 +226,12 @@ export function createGallery(deps) {
       }));
       render();
       setStatus(merged.length
-        ? `${frames}개 프레임에서 이미지 ${merged.length}개를 찾았습니다. 크기는 썸네일을 불러오면서 채워집니다.`
-        : '이 페이지에서 저장할 이미지를 찾지 못했습니다.');
+        ? t('gallery.status.found', { frames, count: merged.length })
+        : t('gallery.status.none'));
     } catch (error) {
       state.items = [];
       render();
-      setStatus(`이 페이지의 이미지를 읽을 수 없습니다: ${describeError(error)}`);
+      setStatus(t('gallery.status.unreadable', { error: describeError(error) }));
     } finally {
       state.scanning = false;
       updateCounts();
@@ -253,7 +258,7 @@ export function createGallery(deps) {
     if (!Number.isInteger(tab?.id)) return;
     if (state.request?.tabId === tab.id && state.items.length) return;
     if (!/^https?:\/\//i.test(tab.url || '')) {
-      setStatus('이 페이지에서는 이미지를 찾을 수 없습니다. 웹페이지 탭을 연 뒤 다시 검색하세요.');
+      setStatus(t('gallery.status.notWebPage'));
       return;
     }
     state.request = { tabId: tab.id, title: tab.title || '', pageUrl: tab.url, requestedAt: Date.now() };
@@ -264,11 +269,11 @@ export function createGallery(deps) {
 
   async function fetchImage(item, signal) {
     const response = await fetch(item.url, { credentials: 'include', signal });
-    if (!response.ok) throw new Error(`서버 응답 ${response.status}`);
+    if (!response.ok) throw new Error(t('gallery.errors.httpStatus', { status: response.status }));
     const mime = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (mime === 'text/html' || mime === 'application/xhtml+xml') throw new Error('이미지 대신 HTML 문서를 받았습니다.');
+    if (mime === 'text/html' || mime === 'application/xhtml+xml') throw new Error(t('gallery.errors.html'));
     const blob = await response.blob();
-    if (!blob.size) throw new Error('빈 파일입니다.');
+    if (!blob.size) throw new Error(t('gallery.errors.emptyFile'));
     return { blob, mime };
   }
 
@@ -300,7 +305,8 @@ export function createGallery(deps) {
   }
 
   function reportProgress(progress, total) {
-    setStatus(`${progress.done}/${total}개 처리 · ${formatBytes(progress.bytes)}${progress.failed ? ` · 실패 ${progress.failed}개` : ''}`);
+    const failed = progress.failed ? t('gallery.status.progressFailed', { failed: progress.failed }) : '';
+    setStatus(`${t('gallery.status.progress', { done: progress.done, total, bytes: formatBytes(progress.bytes) })}${failed}`);
   }
 
   async function saveFiles(items, signal) {
@@ -350,7 +356,7 @@ export function createGallery(deps) {
           const data = new Uint8Array(await fetched.blob.arrayBuffer());
           progress.bytes += data.length;
           if (isSizeLimitEnabled() && progress.bytes > safeLimitBytes) {
-            throw new Error('선택한 이미지가 1GB 안전 제한을 넘습니다. 작업 탭에서 제한을 해제하거나 나눠서 저장하세요.');
+            throw new Error(t('gallery.errors.zipLimit'));
           }
           writeChain = writeChain.then(() => writer.addFile(fileNameFor(item, fetched.mime), data));
           await writeChain;
@@ -358,7 +364,7 @@ export function createGallery(deps) {
           progress.done++;
           reportProgress(progress, items.length);
         }, signal);
-        if (!writer.count) throw new Error('ZIP에 넣을 수 있는 이미지가 없습니다.');
+        if (!writer.count) throw new Error(t('gallery.errors.zipEmpty'));
         await writer.finish();
         await writable.close();
       } catch (error) {
@@ -367,7 +373,7 @@ export function createGallery(deps) {
       }
       const url = URL.createObjectURL(await handle.getFile());
       try {
-        setStatus('ZIP 파일을 다운로드 폴더에 저장하고 있습니다…');
+        setStatus(t('gallery.status.zipSaving'));
         const id = await chrome.downloads.download({ url, filename: `Hoardini/${folderName()}.zip`, conflictAction: 'uniquify', saveAs: false });
         await awaitDownload(id, signal);
       } finally { URL.revokeObjectURL(url); }
@@ -386,12 +392,13 @@ export function createGallery(deps) {
     let ruleId = null;
     try {
       ruleId = await prepareHeaders(items);
-      setStatus(`${items.length}개 이미지를 ${mode === 'zip' ? 'ZIP으로 묶고' : '저장하고'} 있습니다…`);
+      setStatus(t(mode === 'zip' ? 'gallery.status.zipping' : 'gallery.status.saving', { count: items.length }));
       const result = mode === 'zip' ? await saveZip(items, controller.signal) : await saveFiles(items, controller.signal);
       const saved = result.done - result.failed;
-      setStatus(`${mode === 'zip' ? 'ZIP에 ' : ''}${saved}개 저장 완료 · ${formatBytes(result.bytes)}${result.failed ? ` · ${result.failed}개 실패 (빨간 테두리 항목에 마우스를 올리면 이유가 보입니다)` : ''}`);
+      const summary = t(mode === 'zip' ? 'gallery.status.savedZip' : 'gallery.status.saved', { saved, bytes: formatBytes(result.bytes) });
+      setStatus(`${summary}${result.failed ? t('gallery.status.savedFailed', { failed: result.failed }) : ''}`);
     } catch (error) {
-      setStatus(controller.signal.aborted ? '이미지 저장을 취소했습니다.' : `이미지를 저장하지 못했습니다: ${describeError(error)}`);
+      setStatus(controller.signal.aborted ? t('gallery.status.canceled') : t('gallery.status.saveFailed', { error: describeError(error) }));
     } finally {
       if (ruleId !== null) await clearRefererRule(ruleId).catch(() => {});
       state.busy = null;
@@ -403,7 +410,7 @@ export function createGallery(deps) {
     for (const tab of document.querySelectorAll('.panel-tab')) {
       tab.addEventListener('click', () => {
         showView(tab.dataset.view);
-        if (tab.dataset.view === 'gallery') scanActiveTab().catch(error => setStatus(`이미지를 찾을 수 없습니다: ${describeError(error)}`));
+        if (tab.dataset.view === 'gallery') scanActiveTab().catch(error => setStatus(t('gallery.status.notFound', { error: describeError(error) })));
       });
     }
     $('galleryMinSize').addEventListener('change', refreshVisibility);
@@ -424,6 +431,7 @@ export function createGallery(deps) {
       if (areaName === 'session' && getWindowId() != null && changes[requestKey()]?.newValue) checkRequest().catch(() => {});
     });
     setInterval(() => checkRequest().catch(() => {}), 1000);
+    renderPageHint();
     updateCounts();
     return checkRequest().catch(() => {});
   }
@@ -433,5 +441,18 @@ export function createGallery(deps) {
     updateBadges();
   }
 
-  return { start, showView, setJobsActive };
+  /** Shows the how-to hint until a page has been scanned. */
+  function renderPageHint() {
+    if (!state.request) $('galleryPage').textContent = t('gallery.view.pageHint');
+  }
+
+  /** Re-renders counts, type filters, and card labels in the current language. */
+  function refreshLanguage() {
+    renderPageHint();
+    renderTypeFilters();
+    for (const item of state.items) if (item.meta) updateMeta(item);
+    updateCounts();
+  }
+
+  return { start, showView, setJobsActive, refreshLanguage };
 }

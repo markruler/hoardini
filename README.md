@@ -4,7 +4,7 @@
 
 Hoardini is a Chrome (Manifest V3) extension that finds media on the page you are viewing and saves it as a single file. It downloads direct media files, merges HLS and DASH streams, and can record `blob:` playback that has no downloadable URL at all. All conversion runs locally with FFmpeg compiled to WebAssembly — nothing is uploaded to a server.
 
-> **Note:** The extension interface is currently available in Korean only.
+> **Language:** The interface is available in English and Korean. It follows your browser language by default; change it with the language menu at the top of the popup or the side panel.
 
 ## Features
 
@@ -44,30 +44,30 @@ The build also produces `dist/Hoardini-v<version>.zip`, which you can extract an
 2. Click the download button on a media card. Files, streams, and captures are queued in the side panel, which opens automatically.
 3. Keep the side panel open until the job completes. The file is saved to the `Hoardini` folder inside Chrome's download folder, named after the page title.
 
-Use **새로고침** (Refresh) to rescan the page, **영역 선택** (Select area) to pick a region, and **비우기** (Clear) to reset the list.
+Use **Refresh** (새로고침) to rescan the page, **Select area** (영역 선택) to pick a region, and **Clear** (비우기) to reset the list.
 
 ### Saving images
 
-1. Click **이미지** (Images) in the popup, or open the **이미지** tab in the side panel directly. Hoardini scans every frame of the current tab.
-2. Narrow the list with the minimum-size and format filters. **작은 이미지 숨김** (hide small images) is on by default and hides tracking pixels and tiny icons.
-3. Select images by clicking, Shift-clicking for a range, or **전체 선택** (select all).
-4. Click **선택 항목 저장** (save selected) to save each file under `Hoardini/<page title>/` in your download folder, or **ZIP으로 저장** (save as ZIP) to get `Hoardini/<page title>.zip`.
+1. Click **Images** (이미지) in the popup, or open the **Images** tab in the side panel directly. Hoardini scans every frame of the current tab.
+2. Narrow the list with the minimum-size and format filters. **Hide small images** (작은 이미지 숨김) is on by default and hides tracking pixels and tiny icons.
+3. Select images by clicking, Shift-clicking for a range, or **Select all** (전체 선택).
+4. Click **Save selected** (선택 항목 저장) to save each file under `Hoardini/<page title>/` in your download folder, or **Save as ZIP** (ZIP으로 저장) to get `Hoardini/<page title>.zip`.
 
 Images are fetched with the original page as `Referer`, so most hotlink-protected images still save.
 
-On Instagram, TikTok, Facebook, and YouTube Shorts you can also hover over a photo and click its **⬇ 저장** (Save) button to download that single photo in its highest available resolution, without opening the side panel. If a site refuses the direct download, use the **이미지** tab instead. Video and stream jobs keep running in the **작업** (Jobs) tab while you use the gallery.
+On Instagram, TikTok, Facebook, and YouTube Shorts you can also hover over a photo and click its **⬇ Save** (⬇ 저장) button to download that single photo in its highest available resolution, without opening the side panel. If a site refuses the direct download, use the **Images** tab instead. Video and stream jobs keep running in the **Jobs** (작업) tab while you use the gallery.
 
 ## Playback capture
 
-Some players fetch media through a server-driven protocol and play it from a `blob:` MediaSource, so there is no URL to download. For these pages, Hoardini shows a **재생 녹화** (playback capture) card at the end of the list.
+Some players fetch media through a server-driven protocol and play it from a `blob:` MediaSource, so there is no URL to download. For these pages, Hoardini shows a **Playback capture** (재생 녹화) card at the end of the list.
 
 - Hoardini reloads the tab and copies the audio and video segments the player itself appends to Media Source Extensions. It never forges requests or generates tokens; it only saves data the page actually received.
 - **Fast capture** (default) keeps the video paused and repeatedly seeks to the end of the buffered range, so the player prefetches the next part without playing it. In our tests this ran several times faster than realtime; actual speed depends on your network and the site.
-- Gaps are detected and re-fetched automatically. If fast capture stalls, Hoardini switches to realtime playback capture. You can also switch manually, or click **지금까지 저장** (save what is captured so far) at any time; missing ranges are listed in the log.
+- Gaps are detected and re-fetched automatically. If fast capture stalls, Hoardini switches to realtime playback capture. You can also switch manually, or click **Save what's captured so far** (지금까지 저장) at any time; missing ranges are listed in the log.
 - Ads are never skipped. They are separate playback sessions and are excluded from the saved file.
 - Segments are ordered by timestamp and de-duplicated before merging, so the saved video frames match the source frames.
 - MP4 files are written as standard (non-fragmented) MP4 with a full keyframe index, so seeking works in every player.
-- Audio-only players (for example web music players that use MSE without DRM) show a **오디오 녹화** (audio capture) card and are saved as `.webm` (Opus) or `.m4a` without re-encoding.
+- Audio-only players (for example web music players that use MSE without DRM) show an **Audio capture** (오디오 녹화) card and are saved as `.webm` (Opus) or `.m4a` without re-encoding.
 
 ## Short-form video controller
 
@@ -85,8 +85,8 @@ On YouTube Shorts, Instagram, TikTok, and Facebook Reels, Hoardini adds a compac
 
 - Shortcuts use physical keys, so they work with any keyboard layout or input method, and they are ignored while you type in a text field. `↑`, `↓`, and `Space` are left to the site for switching videos and pausing.
 - Volume, mute, and speed carry over to the next video, even when the site mutes new videos automatically.
-- **⬇ 저장** (Save) queues the current video in the side panel: a direct file is downloaded; a video played through MSE is saved with playback capture, which reloads the page, so it must run on the video's own URL (for example `/reel/…`, `/p/…`, or `/shorts/…`). In a feed, the save button offers **새 탭에서 영상 주소 열기** (open the video's page in a new tab) when it finds the post's link, so your feed stays where it was; press save again in the new tab.
-- Turn the controller off for a site with the **컨트롤러 켜짐/꺼짐** chip in the popup, or hide it on the current page with **×**.
+- **⬇ Save** (⬇ 저장) queues the current video in the side panel: a direct file is downloaded; a video played through MSE is saved with playback capture, which reloads the page, so it must run on the video's own URL (for example `/reel/…`, `/p/…`, or `/shorts/…`). In a feed, the save button offers **Open the video's page in a new tab** (새 탭에서 영상 주소 열기) when it finds the post's link, so your feed stays where it was; press save again in the new tab.
+- Turn the controller off for a site with the **Controller on/off** (컨트롤러 켜짐/꺼짐) chip in the popup, or hide it on the current page with **×**.
 - Regular YouTube watch pages keep YouTube's own controls; the bar appears only on Shorts.
 
 The controller idea was inspired by [darajava/reel-control](https://github.com/darajava/reel-control) (MIT); Hoardini's implementation is its own.

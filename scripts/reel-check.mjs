@@ -136,6 +136,8 @@ try {
     else route.fulfill({ status: 404, body: '' });
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  // The checks match Korean UI text; pin the language so an English test browser does not switch it.
+  await worker.evaluate(() => chrome.storage.local.set({ 'settings:language': 'ko' }));
   const page = await context.newPage();
   page.on('pageerror', error => console.error('page:', error.message));
   const bar = page.locator('[data-hoardini-reel] .bar');
@@ -259,6 +261,18 @@ try {
   await permalinkTab.waitForURL('https://www.instagram.com/zoe/reel/feedpost/');
   if (page.url() !== 'https://www.instagram.com/') throw new Error(`The feed tab should stay on the feed: ${page.url()}`);
   await permalinkTab.close();
+
+  // Switching the language updates the running overlay without a reload; switch back for the Korean checks below.
+  await worker.evaluate(() => chrome.storage.local.set({ 'settings:language': 'en' }));
+  await page.waitForFunction(() => document.querySelector('[data-hoardini-reel]')?.shadowRoot.querySelector('.save')?.title.startsWith('Save'),
+    null, { timeout: 3000 });
+  await page.mouse.move(450, 200);
+  await page.locator('[data-hoardini-reel] .save').click();
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-hoardini-reel]');
+    return host?.shadowRoot.querySelector('.toast button')?.textContent === 'Open the video\'s page in a new tab';
+  }, null, { timeout: 3000 });
+  await worker.evaluate(() => chrome.storage.local.set({ 'settings:language': 'ko' }));
 
   // Story item: the story URL is already the permalink, so Save queues the capture directly without a redirect offer.
   await page.goto('https://www.instagram.com/stories/someone/3512345678901234567/');
